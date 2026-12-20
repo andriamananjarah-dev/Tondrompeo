@@ -257,3 +257,18 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 3px; paddi
 /* Toast */
 .toast { position: fixed; z-index: 60; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); opacity: 0; max-width: 86vw; padding: 10px 16px; border-radius: 12px; background: var(--head); color: var(--head-text); font-size: 14px; font-weight: 600; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); transition: opacity .2s, transform .2s; pointer-events: none; text-align: center; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* Hors connexion */
+.offcard { padding: 14px; border-radius: 14px; background: var(--card2); margin: 4px 0 12px; }
+.offl { font-size: 15px; margin-bottom: 10px; }
+.offl b { color: var(--accent); }
+.bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin-bottom: 8px; }
+.bar i { display: block; height: 100%; border-radius: 4px; background: var(--accent); transition: width .3s; }
+.btn.wide { width: 100%; margin: 0 0 6px; }
+.btn.small { height: 36px; padding: 0 12px; margin: 0; font-size: 14px; gap: 6px; flex: none; }
+.btn.small svg { width: 16px; height: 16px; }
+.btn:disabled { opacity: .45; }
+.btn svg.i { width: 18px; height: 18px; }
+.center { text-align: center; }
+.note { font-size: 12.5px; color: var(--muted); line-height: 1.45; margin: 14px 0 0; }
+.sheet .t2 { font-size: 13px; color: var(--muted); }

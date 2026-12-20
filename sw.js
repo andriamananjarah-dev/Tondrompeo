@@ -1,8 +1,8 @@
 // Service worker : l'app s'ouvre même hors connexion (les chansons déjà lues sont gardées par l'app).
-const CACHE = 'tondrompeo-v1.0.1';
+const CACHE = 'tondrompeo-v1.1.0';
 const ASSETS = [
   './', './index.html', './css/app.css', './manifest.webmanifest',
-  './js/app.js', './js/parser.js', './js/music.js', './js/diagram.js', './js/chords-data.js',
+  './js/app.js', './js/parser.js', './js/music.js', './js/diagram.js', './js/chords-data.js', './js/db.js',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',
 ];
 

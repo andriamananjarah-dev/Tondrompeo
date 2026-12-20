@@ -1,14 +1,14 @@
 // app.js — Tondrompeo : accords guitare des chansons d'acousticgasy.com
-import { parsePost, songChords, splitTitle, splitArtists, chordKey } from './parser.js';
+import { parsePost, songChords, splitTitle, splitArtists, chordKey, PARSER_V } from './parser.js';
+import { songStore, migrateLegacy, persistStorage, storageUsed } from './db.js';
 import { chordName, spellTable, keyName, mod12, voicingsFor, makeVoicing, capoRanking, chordPcs, normQ, MIXED } from './music.js';
 import { diagramSVG, strum } from './diagram.js';
 
-const APP_V = '1.0.1';
-const PARSER_V = 4;
+const APP_V = '1.1.0';
 const API = 'https://public-api.wordpress.com/rest/v1.1/sites/63088208';
 const SITE = 'https://acousticgasy.com';
 const INDEX_TTL = 6 * 3600e3;
-const MAX_SONGS = 150;
+const SYNC_EVERY = 3 * 24 * 3600e3;
 const SPEEDS = [5, 8, 11, 14, 18, 22, 27, 32, 38, 45, 53, 62, 72, 84, 98];
 
 // ---------------------------------------------------------------------------
@@ -25,10 +25,7 @@ const store = {
   get(k, d = null) { try { const v = localStorage.getItem('tp:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) {
     const s = JSON.stringify(v);
-    try { localStorage.setItem('tp:' + k, s); return true; } catch (e) {
-      pruneSongs(30);
-      try { localStorage.setItem('tp:' + k, s); return true; } catch (e2) { return false; }
-    }
+    try { localStorage.setItem('tp:' + k, s); return true; } catch (e) { return false; }
   },
   del(k) { try { localStorage.removeItem('tp:' + k); } catch (e) { /* rien */ } },
 };
@@ -54,6 +51,8 @@ const I = {
   ext: '<svg class="i" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M19 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-12A1.5 1.5 0 0 1 4 18.5v-12A1.5 1.5 0 0 1 5.5 5H10"/></svg>',
   sound: '<svg class="i" viewBox="0 0 24 24"><path d="M4 9.5v5h3.6l4.9 4V5.5l-4.9 4z" fill="currentColor"/><path d="M16 8.6a4.8 4.8 0 0 1 0 6.8M18.6 6a8.4 8.4 0 0 1 0 12"/></svg>',
   share: '<svg class="i share" viewBox="0 0 24 24"><path d="M12 3.5v11M8.2 7.3L12 3.5l3.8 3.8"/><path d="M8 10.5H6.5A1.5 1.5 0 0 0 5 12v7a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-7a1.5 1.5 0 0 0-1.5-1.5H16"/></svg>',
+  offline: '<svg class="i" viewBox="0 0 24 24"><path d="M7 18.5h-.5a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 17.6 8.1 4.2 4.2 0 0 1 17.5 16.5"/><path d="M12 11v9M8.8 16.8L12 20l3.2-3.2"/></svg>',
+  upload: '<svg class="i" viewBox="0 0 24 24"><path d="M12 15V4M8 7.8L12 4l4 3.8"/><path d="M5 14v4.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V14"/></svg>',
   guitar: '<svg class="i" viewBox="0 0 24 24"><path d="M14.5 9.5L20 4M18 2.5l3.5 3.5"/><path d="M13 11a3.2 3.2 0 0 0-4.6-.5c-.8.8-.9 1.9-1.9 2.4-1.3.6-2.6.4-3.4 1.5-1.4 1.9-.4 4.4 1.3 5.6 1.6 1.3 4.1 1.6 5.6-.3.9-1.1.4-2.3 1.2-3.5.6-.9 1.7-1 2.4-1.8A3.2 3.2 0 0 0 13 11z"/><circle cx="9.6" cy="14.4" r="1.3"/></svg>',
 };
 
@@ -71,7 +70,9 @@ const S = {
   cur: null,
   loadingIndex: false,
   indexError: null,
+  libCount: 0,
 };
+if (S.settings.autoSync === undefined) S.settings.autoSync = true;
 const saveSettings = () => store.set('settings', S.settings);
 
 function applyTheme() {
@@ -98,11 +99,11 @@ function jsonp(url) {
   });
 }
 
-async function api(path) {
+async function api(path, signal) {
   const url = API + path;
   let r;
-  try { r = await fetch(url, { headers: { Accept: 'application/json' } }); }
-  catch (e) { return jsonp(url); }
+  try { r = await fetch(url, { headers: { Accept: 'application/json' }, signal }); }
+  catch (e) { if (e.name === 'AbortError') throw e; return jsonp(url); }
   if (!r.ok) throw new Error('Erreur ' + r.status);
   return r.json();
 }
@@ -112,7 +113,7 @@ function toEntry(p) {
   return { id: p.ID, title: t.title, artist: t.artist, url: p.URL, date: (p.date || '').slice(0, 10), mod: p.modified, n: norm(t.title + ' ' + t.artist), k: norm(t.title) };
 }
 
-async function loadIndex(force = false) {
+async function loadIndex(force = false, silent = false) {
   if (S.loadingIndex) return;
   if (!force && S.index && Date.now() - S.index.t < INDEX_TTL) return;
   S.loadingIndex = true; S.indexError = null;
@@ -129,41 +130,26 @@ async function loadIndex(force = false) {
     S.index = { t: Date.now(), songs };
     store.set('index', S.index);
     ARTISTS = null;
-    if (force) toast(`${songs.length} chansons à jour`);
+    if (force && !silent) toast(`${songs.length} chansons à jour`);
   } catch (e) {
     S.indexError = e.message || String(e);
-    if (S.index) { if (force) toast('Hors connexion : liste enregistrée affichée'); }
+    if (S.index && force && !silent) toast(S.libCount ? 'Site inaccessible : chansons hors connexion utilisées' : 'Hors connexion : liste enregistrée affichée');
   } finally {
     S.loadingIndex = false;
     refreshList();
   }
 }
 
-function pruneSongs(n) {
-  let lru = store.get('lru', []);
-  const drop = lru.filter((id) => !S.favs.has(id)).slice(-n);
-  drop.forEach((id) => { try { localStorage.removeItem('tp:song:' + id); } catch (e) { /* rien */ } });
-  lru = lru.filter((id) => !drop.includes(id));
-  try { localStorage.setItem('tp:lru', JSON.stringify(lru)); } catch (e) { /* rien */ }
-}
-
-function cacheSong(id, rec) {
-  let lru = store.get('lru', []);
-  lru = [id, ...lru.filter((x) => x !== id)];
-  store.set('lru', lru);
-  if (lru.length > MAX_SONGS) pruneSongs(lru.length - MAX_SONGS);
-  store.set('song:' + id, rec);
-}
-
 async function loadSong(id) {
   const entry = byId(id);
-  const cached = store.get('song:' + id);
+  let cached = null;
+  try { cached = await songStore.get(id); } catch (e) { cached = null; }
   const fresh = cached && cached.v === PARSER_V && (!entry || !entry.mod || cached.mod === entry.mod);
   if (fresh) return cached.song;
   try {
     const post = await api(`/posts/${id}?fields=ID,title,URL,content,date,modified`);
     const song = parsePost(post);
-    cacheSong(id, { v: PARSER_V, mod: post.modified, song });
+    songStore.put({ id, v: PARSER_V, mod: post.modified, song }).then(refreshLibCount).catch(() => {});
     return song;
   } catch (e) {
     if (cached) { toast('Hors connexion : version enregistrée'); return cached.song; }
@@ -241,7 +227,8 @@ function showHome(tab) {
   app.innerHTML = `
   <header class="top home" id="top">
     <div class="top-row">
-      <div class="brand"><h1>Tondrompeo</h1><p id="sub">${n ? n + ' chansons' : 'Chargement…'} · acousticgasy.com</p></div>
+      <div class="brand"><h1>Tondrompeo</h1><p id="sub">${subText()}</p></div>
+      <button class="ib" data-act="offline" aria-label="Hors connexion">${I.offline}</button>
       <button class="ib" data-act="refresh" aria-label="Actualiser la liste">${I.refresh}</button>
       <button class="ib" data-act="about" aria-label="À propos">${I.info}</button>
     </div>
@@ -263,10 +250,16 @@ function showHome(tab) {
   loadIndex();
 }
 
+function subText() {
+  const n = S.index ? S.index.songs.length : 0;
+  if (!n) return 'Chargement… · acousticgasy.com';
+  return `${n} chansons · ${S.libCount ? `${Math.min(S.libCount, n)} hors connexion` : 'acousticgasy.com'}`;
+}
+
 function refreshList() {
   if ($('#list') && !S.cur) renderList();
   const sub = $('#sub');
-  if (sub && S.index) sub.textContent = `${S.index.songs.length} chansons · acousticgasy.com`;
+  if (sub) sub.textContent = subText();
 }
 
 function rowHTML(s, extra = '') {
@@ -295,7 +288,7 @@ function renderList() {
   const tab = S.tab;
   if (!S.index) {
     box.innerHTML = S.indexError
-      ? `<div class="empty">${I.guitar}<b>Impossible de charger la liste</b>Vérifie ta connexion internet.<br><button class="btn" data-act="refresh">${I.refresh} Réessayer</button></div>`
+      ? `<div class="empty">${I.guitar}<b>Impossible de charger la liste</b>Vérifie ta connexion internet.<br><button class="btn" data-act="refresh">${I.refresh} Réessayer</button><br><button class="btn ghost" data-act="offline">${I.upload} Importer une sauvegarde</button></div>`
       : '<div class="loading"><div class="spin"></div>Chargement des chansons…</div>';
     return;
   }
@@ -757,22 +750,216 @@ function openVideo() {
   openSheet('Vidéo', `<div class="video"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(v)}?playsinline=1&rel=0" title="Vidéo YouTube" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`);
 }
 
-function openAbout() {
+async function openAbout() {
   let n = 0;
-  try { for (let i = 0; i < localStorage.length; i++) if (localStorage.key(i).startsWith('tp:song:')) n++; } catch (e) { /* rien */ }
+  try { n = await songStore.count(); } catch (e) { /* rien */ }
   const sh = openSheet('À propos', `<div class="about">
     <p><b>Tondrompeo</b> affiche les accords et paroles publiés sur <a href="${SITE}/hira/" target="_blank" rel="noopener">acousticgasy.com</a>, avec le capo réglable, la transposition et les diagrammes d'accords.</p>
     <p>Les chansons sont lues directement sur le site au moment où tu les ouvres : elles appartiennent à leurs auteurs et à acousticgasy.com. Les chansons déjà ouvertes et tes favoris restent disponibles hors connexion.</p>
     <p>Diagrammes : base libre <a href="https://github.com/tombatossals/chords-db" target="_blank" rel="noopener">chords-db</a> (licence MIT), complétée par un calcul automatique pour les accords rares.</p>
-    <div class="r2"><div><div class="t1">Chansons enregistrées</div><div class="t2">${n} sur cet appareil</div></div><button class="btn ghost" style="margin:0;height:36px" data-clear>Vider</button></div>
+    <div class="r2"><div><div class="t1">Chansons enregistrées</div><div class="t2">${n} sur cet appareil (favoris toujours gardés)</div></div><button class="btn ghost" style="margin:0;height:36px" data-clear>Vider</button></div>
     <p class="t2" style="margin-top:14px">Version ${APP_V}</p></div>`);
   sh.addEventListener('click', (e) => {
     if (!e.target.closest('[data-clear]')) return;
-    try { Object.keys(localStorage).filter((k) => k.startsWith('tp:song:') && !S.favs.has(+k.slice(8))).forEach((k) => localStorage.removeItem(k)); } catch (er) { /* rien */ }
-    store.set('lru', store.get('lru', []).filter((id) => S.favs.has(id)));
-    toast('Cache vidé (favoris conservés)');
+    songStore.clearExcept(S.favs).then(() => {
+      S.settings.lib = false; saveSettings(); store.del('lastSync');
+      toast('Chansons effacées (favoris conservés)');
+      refreshLibCount();
+    }).catch(() => toast('Impossible de vider'));
     closeSheet();
   });
+}
+
+// ---------------------------------------------------------------------------
+// Bibliothèque hors connexion : tout télécharger, mises à jour, sauvegarde
+// ---------------------------------------------------------------------------
+let sync = null;
+let offSheet = null;
+let backupFile = null;
+
+async function refreshLibCount() {
+  try { S.libCount = await songStore.count(); } catch (e) { S.libCount = 0; }
+  const sub = $('#sub');
+  if (sub) sub.textContent = subText();
+  renderOffline();
+}
+
+const recOf = (post) => ({ id: post.ID, v: PARSER_V, mod: post.modified, song: parsePost(post) });
+
+async function syncLibrary({ quiet = false } = {}) {
+  if (sync) return;
+  sync = { done: 0, total: 0, ctl: new AbortController(), step: 'Lecture de la liste…' };
+  renderOffline();
+  let added = 0;
+  try {
+    await loadIndex(true, true);
+    if (!S.index) throw new Error('Liste indisponible');
+    const have = await songStore.meta();
+    const need = S.index.songs.filter((x) => { const h = have.get(x.id); return !h || h.v !== PARSER_V || (x.mod && h.mod !== x.mod); });
+    sync.total = need.length; sync.step = '';
+    renderOffline();
+    if (need.length) persistStorage();
+    const want = new Set(need.map((x) => x.id));
+    const signal = sync.ctl.signal;
+    if (need.length > 30) {
+      const pages = Math.ceil(S.index.songs.length / 20) + 1;
+      for (let p = 1; p <= pages && want.size; p++) {
+        const r = await api(`/posts/?category=tondrompeo&number=20&page=${p}&fields=ID,title,URL,date,modified,content&order_by=date&order=DESC`, signal);
+        const posts = r.posts || [];
+        const recs = [];
+        for (const post of posts) {
+          if (!want.has(post.ID)) continue;
+          want.delete(post.ID);
+          try { recs.push(recOf(post)); } catch (e) { /* article illisible : ignoré */ }
+        }
+        if (recs.length) await songStore.putMany(recs);
+        sync.done += recs.length; added += recs.length;
+        S.libCount = Math.max(S.libCount, have.size + added);
+        renderOffline();
+        if (!posts.length) break;
+      }
+    }
+    for (const id of want) {
+      if (signal.aborted) break;
+      try {
+        const post = await api(`/posts/${id}?fields=ID,title,URL,date,modified,content`, signal);
+        await songStore.put(recOf(post)); added++;
+      } catch (e) { if (e.name === 'AbortError') throw e; }
+      sync.done++; renderOffline();
+    }
+    store.set('lastSync', Date.now());
+    S.settings.lib = true; saveSettings();
+    if (!quiet || added) toast(added ? `${added} chanson${added > 1 ? 's' : ''} enregistrée${added > 1 ? 's' : ''} hors connexion ✓` : 'Tout est déjà à jour ✓');
+  } catch (e) {
+    if (e.name === 'AbortError') toast('Téléchargement arrêté');
+    else if (!quiet) toast('Téléchargement interrompu : vérifie ta connexion');
+  } finally {
+    sync = null;
+    await refreshLibCount();
+    if (offSheet) prepareBackup();
+  }
+}
+
+function autoSync() {
+  if (!S.settings.lib || !S.settings.autoSync || navigator.onLine === false) return;
+  if (Date.now() - store.get('lastSync', 0) < SYNC_EVERY) return;
+  setTimeout(() => syncLibrary({ quiet: true }), 4000);
+}
+
+const dateFmt = (t) => { try { return new Date(t).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
+
+function openOffline() {
+  const sh = openSheet('Hors connexion', `
+    <div id="offstat"></div>
+    <div class="r2"><div><div class="t1">Mise à jour automatique</div><div class="t2">Ajoute les nouvelles chansons du site à l'ouverture (tous les 3 jours)</div></div><label class="switch"><input type="checkbox" id="autos" ${S.settings.autoSync ? 'checked' : ''}><i></i></label></div>
+    <div class="lbl">Sauvegarde</div>
+    <div class="r2"><div><div class="t1">Exporter une sauvegarde</div><div class="t2" id="bkinfo">Préparation…</div></div><button class="btn ghost small" data-export disabled>${I.share}Exporter</button></div>
+    <div class="r2"><div><div class="t1">Importer une sauvegarde</div><div class="t2">Fichier .json exporté par l'app ou copie GitHub</div></div><label class="btn ghost small">${I.upload}Importer<input type="file" id="impf" accept=".json,.gz,application/json,application/gzip" hidden></label></div>
+    <p class="note">Les chansons sont enregistrées sur ce téléphone. Si tu supprimes l'app de l'écran d'accueil, elles sont effacées : garde une sauvegarde dans Fichiers ou iCloud.</p>`,
+  { onClose: () => { offSheet = null; } });
+  offSheet = sh;
+  renderOffline();
+  prepareBackup();
+  sh.addEventListener('click', (e) => {
+    if (e.target.closest('[data-sync]')) syncLibrary();
+    else if (e.target.closest('[data-stop]')) { if (sync) sync.ctl.abort(); }
+    else if (e.target.closest('[data-export]')) shareBackup();
+  });
+  sh.querySelector('#autos').addEventListener('change', (e) => { S.settings.autoSync = e.target.checked; saveSettings(); });
+  sh.querySelector('#impf').addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; if (f) importBackup(f); e.target.value = ''; });
+}
+
+function renderOffline() {
+  const box = offSheet && offSheet.querySelector('#offstat');
+  if (!box) return;
+  const total = S.index ? S.index.songs.length : 0;
+  const have = Math.min(S.libCount, total || S.libCount);
+  const last = store.get('lastSync', 0);
+  let pct, line, btn;
+  if (sync) {
+    pct = sync.total ? Math.round((100 * sync.done) / sync.total) : 0;
+    line = sync.step || `Téléchargement… <b>${sync.done}</b> / ${sync.total}`;
+    btn = `<button class="btn ghost wide" data-stop>Arrêter</button><p class="t2 center">Garde l'app ouverte pendant le téléchargement.</p>`;
+  } else {
+    pct = total ? Math.round((100 * have) / total) : 0;
+    line = `<b>${have}</b> / ${total || '…'} chansons sur ce téléphone`;
+    const complete = total && have >= total;
+    btn = complete
+      ? `<button class="btn ghost wide" data-sync>${I.refresh}Mettre à jour</button>`
+      : `<button class="btn wide" data-sync>${I.offline}Tout télécharger${total ? ` (~${Math.max(1, Math.round(((total - have) * 14) / 1000))} Mo)` : ''}</button>`;
+  }
+  box.innerHTML = `<div class="offcard"><div class="offl">${line}</div><div class="bar"><i style="width:${pct}%"></i></div><div class="t2">${last ? 'Dernière mise à jour : ' + esc(dateFmt(last)) : (have ? 'Chansons déjà ouvertes ou importées' : 'Pas encore téléchargé')}</div></div>${btn}`;
+}
+
+async function prepareBackup() {
+  backupFile = null;
+  const info = () => {
+    const el2 = offSheet && offSheet.querySelector('#bkinfo');
+    const b = offSheet && offSheet.querySelector('[data-export]');
+    if (el2) el2.textContent = !backupFile ? 'Préparation…' : backupFile.count ? `${backupFile.count} chansons, favoris et liste · ${Math.max(1, Math.round(backupFile.size / 1e6))} Mo` : "Rien à exporter pour l'instant";
+    if (b) b.disabled = !backupFile || !backupFile.count;
+  };
+  info();
+  try {
+    const songs = await songStore.all();
+    const data = {
+      app: 'tondrompeo', format: 1, date: new Date().toISOString(), parser: PARSER_V,
+      index: (S.index ? S.index.songs : []).map(({ id, title, artist, url, date, mod }) => ({ id, title, artist, url, date, mod })),
+      favs: [...S.favs], songs,
+    };
+    const name = `tondrompeo-sauvegarde-${new Date().toISOString().slice(0, 10)}.json`;
+    backupFile = new File([JSON.stringify(data)], name, { type: 'application/json' });
+    backupFile.count = songs.length;
+  } catch (e) { backupFile = null; }
+  info();
+}
+
+function shareBackup() {
+  const f = backupFile;
+  if (!f) return;
+  const download = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(f); a.download = f.name;
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
+  };
+  if (navigator.canShare && navigator.canShare({ files: [f] })) {
+    navigator.share({ files: [f], title: 'Sauvegarde Tondrompeo' }).catch((e) => { if (e.name !== 'AbortError') download(); });
+  } else download();
+}
+
+async function importBackup(file) {
+  try {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    let text;
+    if (buf[0] === 0x1f && buf[1] === 0x8b) {
+      if (!window.DecompressionStream) throw new Error('Fichier compressé non pris en charge sur cet appareil');
+      text = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    } else text = new TextDecoder().decode(buf);
+    const data = JSON.parse(text);
+    if (!data || data.app !== 'tondrompeo' || !Array.isArray(data.songs)) throw new Error("Ce fichier n'est pas une sauvegarde Tondrompeo");
+    const recs = data.songs.filter((r) => r && Number.isInteger(r.id) && r.song && Array.isArray(r.song.lines));
+    await songStore.putMany(recs);
+    if (Array.isArray(data.index) && data.index.length) {
+      const cur = new Map((S.index ? S.index.songs : []).map((x) => [x.id, x]));
+      for (const e of data.index) {
+        if (!e || !Number.isInteger(e.id) || cur.has(e.id)) continue;
+        const title = String(e.title || ''), artist = String(e.artist || '');
+        cur.set(e.id, { id: e.id, title, artist, url: String(e.url || ''), date: String(e.date || ''), mod: e.mod || '', n: norm(title + ' ' + artist), k: norm(title) });
+      }
+      S.index = { t: S.index ? S.index.t : 0, songs: [...cur.values()] };
+      store.set('index', S.index);
+      ARTISTS = null;
+    }
+    if (Array.isArray(data.favs)) { data.favs.forEach((id) => { if (Number.isInteger(id)) S.favs.add(id); }); store.set('favs', [...S.favs]); }
+    S.settings.lib = true; saveSettings();
+    toast(`${recs.length} chansons importées ✓`);
+    await refreshLibCount();
+    refreshList();
+    prepareBackup();
+  } catch (e) {
+    toast(e instanceof SyntaxError ? 'Fichier illisible' : (e.message || 'Import impossible'));
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -850,6 +1037,7 @@ document.addEventListener('click', (e) => {
   if (act === 'back') goBack(b.dataset.fallback || '#/');
   else if (act === 'refresh') { loadIndex(true); toast('Mise à jour de la liste…'); }
   else if (act === 'about') openAbout();
+  else if (act === 'offline') openOffline();
   else if (act === 'clearq') { const q = $('#q'); q.value = ''; S.q[S.tab] = ''; b.classList.add('hidden'); renderList(); q.focus(); }
   else if (act === 'noinstall') { store.set('noInstall', true); const x = $('#install'); if (x) x.remove(); }
   else if (act === 'fav') {
@@ -865,6 +1053,11 @@ document.addEventListener('click', (e) => {
   else if (act === 'video') openVideo();
   else if (act === 'scroll') { auto ? stopScroll() : startScroll(); }
   else if (act === 'retry') route();
+(async () => {
+  await migrateLegacy();
+  await refreshLibCount();
+  autoSync();
+})();
 });
 
 // ---------------------------------------------------------------------------

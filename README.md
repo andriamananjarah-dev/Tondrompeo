@@ -8,7 +8,9 @@ Application iPhone (web app installable) pour jouer les chansons malgaches publi
 - **Transposition** (changer la tonalité) et choix des altérations (♯ / ♭).
 - **Diagrammes d'accords** : touche n'importe quel accord pour voir le doigté, les autres positions, les notes, et **l'écouter**.
 - Défilement automatique, taille du texte, thème clair/sombre, mode gaucher, écran toujours allumé.
-- **Favoris** et **récents** ; les chansons déjà ouvertes restent lisibles hors connexion.
+- **Favoris** et **récents**.
+- **Hors connexion** (bouton ☁︎ en haut de la liste) : « Tout télécharger » enregistre toutes les chansons sur le téléphone, puis les nouvelles chansons du site sont ajoutées automatiquement (tous les 3 jours, à l'ouverture). Si le site est inaccessible, l'app continue avec les chansons enregistrées.
+- **Sauvegarde** : export d'un fichier (chansons, liste, favoris) à garder dans Fichiers/iCloud, et import pour tout restaurer sur un autre téléphone.
 
 ## Installer sur l'iPhone
 
@@ -34,6 +36,7 @@ Le site est en ligne au bout d'une minute environ. Chaque modification poussée 
 | `js/parser.js` | Lecture des articles du site |
 | `js/music.js` | Accords, capo, transposition, doigtés |
 | `js/diagram.js` | Diagrammes SVG et son |
+| `js/db.js` | Chansons enregistrées sur l'appareil (IndexedDB) |
 | `js/chords-data.js` | Base de doigtés (chords-db) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Installation et hors connexion |
 

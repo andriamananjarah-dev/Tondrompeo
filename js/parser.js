@@ -1,6 +1,9 @@
 // parser.js — transforme un article acousticgasy.com (ChordPress ou <pre>) en modèle de chanson
 import { scanChords, parseChordName, parseFretString, parseKey, normQ } from './music.js';
 
+/** Version du format des chansons enregistrées (à augmenter si le lecteur change) */
+export const PARSER_V = 4;
+
 const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'IFRAME', 'BUTTON', 'SELECT', 'OPTION', 'SVG', 'IMG', 'FIGURE', 'FORM', 'INPUT', 'VIDEO', 'AUDIO', 'TEMPLATE', 'OBJECT', 'EMBED']);
 const BLOCK = new Set(['P', 'DIV', 'PRE', 'LI', 'UL', 'OL', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'TABLE', 'TR', 'BLOCKQUOTE', 'SECTION', 'ARTICLE', 'FIGCAPTION', 'HR']);
 const UL_ON = '\u0001', UL_OFF = '\u0002';
@@ -12,7 +15,7 @@ const TAB_RE = /^\s*[eEBGDAbgda]\s*[|:][-–—0-9hpbrxs/\\~|()^.*\s]{4,}$/;
 const META_RE = /^\s*(?:key\b|capo\b|bpm\b|tempo\b|tonalit|to[nm]drompeon|hiran'?ny\b|[-=_—–]{4,})/i;
 
 export function htmlDecode(s) {
-  return new DOMParser().parseFromString('<!doctype html><body>' + (s || ''), 'text/html').body.textContent;
+  return new DOMParser().parseFromString('<!doctype html><html><body>' + (s || '') + '</body></html>', 'text/html').body.textContent;
 }
 
 /** « Ilay Fitia (Njara Marcel &amp; Johane) – Piano » -> { title, artist, capo } */
@@ -279,7 +282,7 @@ function parseText(text, out) {
 export const chordKey = (ch) => `${ch.r}|${normQ(ch.q)}|${ch.b}`;
 
 export function parsePost(post) {
-  const doc = new DOMParser().parseFromString('<!doctype html><body>' + (post.content || ''), 'text/html');
+  const doc = new DOMParser().parseFromString('<!doctype html><html><body>' + (post.content || '') + '</body></html>', 'text/html');
   const body = doc.body;
   const t = splitTitle(post.title || '');
   const song = {
