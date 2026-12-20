@@ -3,8 +3,12 @@ import { parsePost, songChords, splitTitle, splitArtists, chordKey, PARSER_V } f
 import { songStore, migrateLegacy, persistStorage, storageUsed } from './db.js';
 import { chordName, spellTable, keyName, mod12, voicingsFor, makeVoicing, capoRanking, chordPcs, normQ, MIXED } from './music.js';
 import { diagramSVG, strum } from './diagram.js';
+import { $, esc, norm, el, store, I, toast, openSheet, closeSheet, sheetOpen, onLeave, runLeave } from './ui.js';
+import { showTuner } from './tuner.js';
+import { showPractice, practiceData, importPractice } from './practice.js';
+import { spClient, setSpClient, spConnected, spDisconnect, spLogin, spHandleCallback, spPending, spPasteCode, nowPlaying, matchSongs, spError, redirectUri } from './spotify.js';
 
-const APP_V = '1.1.2';
+const APP_V = '1.2.0';
 const API = 'https://public-api.wordpress.com/rest/v1.1/sites/63088208';
 const SITE = 'https://acousticgasy.com';
 const INDEX_TTL = 6 * 3600e3;
@@ -14,47 +18,8 @@ const SPEEDS = [5, 8, 11, 14, 18, 22, 27, 32, 38, 45, 53, 62, 72, 84, 98];
 // ---------------------------------------------------------------------------
 // Outils
 // ---------------------------------------------------------------------------
-const $ = (s, el = document) => el.querySelector(s);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const fmtTr = (n) => (n > 0 ? '+' + n : n < 0 ? '−' + -n : '0');
 const app = document.getElementById('app');
-
-const store = {
-  get(k, d = null) { try { const v = localStorage.getItem('tp:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) {
-    const s = JSON.stringify(v);
-    try { localStorage.setItem('tp:' + k, s); return true; } catch (e) { return false; }
-  },
-  del(k) { try { localStorage.removeItem('tp:' + k); } catch (e) { /* rien */ } },
-};
-
-const I = {
-  back: '<svg class="i" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
-  next: '<svg class="i" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>',
-  search: '<svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>',
-  x: '<svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
-  star: '<svg class="i" viewBox="0 0 24 24"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>',
-  starOn: '<svg class="i" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>',
-  music: '<svg class="i" viewBox="0 0 24 24"><path d="M9 18V5.5l11-2V16"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>',
-  user: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c.6-3.9 3.6-6.2 7.5-6.2s6.9 2.3 7.5 6.2"/></svg>',
-  clock: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.7"/><path d="M12 7.3V12l3.2 2"/></svg>',
-  refresh: '<svg class="i" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4v4.8h-4.8"/></svg>',
-  info: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.7"/><path d="M12 11v5.5M12 7.6v.4"/></svg>',
-  capo: '<svg class="i" viewBox="0 0 24 24"><path d="M6.5 3v18M10.5 3v18M14.5 3v18M18.5 3v18" stroke-width="1.4"/><rect x="3" y="8.2" width="18" height="4.6" rx="2.3" fill="currentColor" stroke="none"/></svg>',
-  grid: '<svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></svg>',
-  text: '<svg class="i" viewBox="0 0 24 24"><path d="M3 19l5-13 5 13M4.9 14.4h6.2"/><path d="M14.6 19l3.2-8.3 3.2 8.3M15.8 16.2h4.1"/></svg>',
-  down: '<svg class="i" viewBox="0 0 24 24"><path d="M12 4v12M6.8 11l5.2 5.2 5.2-5.2"/><path d="M5 20h14"/></svg>',
-  pause: '<svg class="i" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3"/></svg>',
-  video: '<svg class="i" viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="3.5"/><path d="M10.4 9.4v5.2l4.4-2.6z" fill="currentColor"/></svg>',
-  ext: '<svg class="i" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M19 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-12A1.5 1.5 0 0 1 4 18.5v-12A1.5 1.5 0 0 1 5.5 5H10"/></svg>',
-  sound: '<svg class="i" viewBox="0 0 24 24"><path d="M4 9.5v5h3.6l4.9 4V5.5l-4.9 4z" fill="currentColor"/><path d="M16 8.6a4.8 4.8 0 0 1 0 6.8M18.6 6a8.4 8.4 0 0 1 0 12"/></svg>',
-  share: '<svg class="i share" viewBox="0 0 24 24"><path d="M12 3.5v11M8.2 7.3L12 3.5l3.8 3.8"/><path d="M8 10.5H6.5A1.5 1.5 0 0 0 5 12v7a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-7a1.5 1.5 0 0 0-1.5-1.5H16"/></svg>',
-  offline: '<svg class="i" viewBox="0 0 24 24"><path d="M7 18.5h-.5a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 17.6 8.1 4.2 4.2 0 0 1 17.5 16.5"/><path d="M12 11v9M8.8 16.8L12 20l3.2-3.2"/></svg>',
-  upload: '<svg class="i" viewBox="0 0 24 24"><path d="M12 15V4M8 7.8L12 4l4 3.8"/><path d="M5 14v4.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V14"/></svg>',
-  guitar: '<svg class="i" viewBox="0 0 24 24"><path d="M14.5 9.5L20 4M18 2.5l3.5 3.5"/><path d="M13 11a3.2 3.2 0 0 0-4.6-.5c-.8.8-.9 1.9-1.9 2.4-1.3.6-2.6.4-3.4 1.5-1.4 1.9-.4 4.4 1.3 5.6 1.6 1.3 4.1 1.6 5.6-.3.9-1.1.4-2.3 1.2-3.5.6-.9 1.7-1 2.4-1.8A3.2 3.2 0 0 0 13 11z"/><circle cx="9.6" cy="14.4" r="1.3"/></svg>',
-};
 
 // ---------------------------------------------------------------------------
 // État
@@ -184,16 +149,21 @@ history.scrollRestoration = 'manual';
 
 function route() {
   if (curKey) scrollMem[curKey] = window.scrollY;
+  runLeave();
   stopScroll(); releaseWake(); closeSheet(true);
   const key = location.hash || '#/';
   curKey = key;
-  const [a, b] = key.replace(/^#\/?/, '').split('/');
+  const parts = key.replace(/^#\/?/, '').split('/');
+  const [a, b] = parts;
   if (a === 'hira' && b) showSong(+b);
   else if (a === 'artiste' && b) showArtist(decodeURIComponent(b));
+  else if (a === 'pratique') { S.cur = null; showPractice(app, ctx, parts.slice(1)); }
+  else if (a === 'accordeur') { S.cur = null; showTuner(app, ctx); }
   else showHome({ artistes: 'artists', favoris: 'favs', recents: 'recent' }[a] || 'songs');
   window.scrollTo(0, scrollMem[key] || 0);
 }
 window.addEventListener('hashchange', () => { navDepth++; route(); });
+const ctx = { tabbar: (t) => tabbar(t), openOffline: () => openOffline() };
 
 function goBack(fallback = '#/') {
   if (navDepth > 0) { navDepth -= 2; history.back(); } else location.hash = fallback;
@@ -215,7 +185,7 @@ const standalone = window.navigator.standalone === true || window.matchMedia('(d
 
 function tabbar(tab) {
   const t = (id, href, icon, label) => `<a href="${href}" class="${tab === id ? 'on' : ''}">${icon}<span>${label}</span></a>`;
-  return `<nav class="tabs">${t('songs', '#/', I.music, 'Chansons')}${t('artists', '#/artistes', I.user, 'Artistes')}${t('favs', '#/favoris', I.star, 'Favoris')}${t('recent', '#/recents', I.clock, 'Récents')}</nav>`;
+  return `<nav class="tabs">${t('songs', '#/', I.music, 'Chansons')}${t('artists', '#/artistes', I.user, 'Artistes')}${t('practice', '#/pratique', I.target, 'Pratique')}${t('tuner', '#/accordeur', I.fork, 'Accordeur')}${t('favs', '#/favoris', I.star, 'Favoris')}</nav>`;
 }
 
 function showHome(tab) {
@@ -228,16 +198,18 @@ function showHome(tab) {
   <header class="top home" id="top">
     <div class="top-row">
       <div class="brand"><h1>Tondrompeo</h1><p id="sub">${subText()}</p></div>
+      ${spClient() ? `<button class="ib sp" data-act="spotify" aria-label="En écoute sur Spotify">${I.spotify}</button>` : ''}
       <button class="ib" data-act="offline" aria-label="Hors connexion">${I.offline}</button>
       <button class="ib" data-act="refresh" aria-label="Actualiser la liste">${I.refresh}</button>
       <button class="ib" data-act="about" aria-label="À propos">${I.info}</button>
     </div>
     <label class="search">${I.search}<input id="q" type="search" enterkeyhint="search" placeholder="${ph}" value="${esc(S.q[tab])}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"><button class="clear ${S.q[tab] ? '' : 'hidden'}" data-act="clearq" aria-label="Effacer">${I.x}</button></label>
+    ${tab === 'favs' || tab === 'recent' ? `<div class="seg"><a href="#/favoris" class="${tab === 'favs' ? 'on' : ''}">Favoris</a><a href="#/recents" class="${tab === 'recent' ? 'on' : ''}">Récents</a></div>` : ''}
     ${tab === 'songs' ? `<div class="seg"><button data-sort="az" class="${S.sort === 'az' ? 'on' : ''}">A – Z</button><button data-sort="new" class="${S.sort === 'new' ? 'on' : ''}">Nouveautés</button></div>` : ''}
   </header>
   ${banner}
   <main class="list" id="list"></main>
-  ${tabbar(tab)}`;
+  ${tabbar(tab === 'recent' ? 'favs' : tab)}`;
   const q = $('#q');
   q.addEventListener('input', () => {
     S.q[S.tab] = q.value;
@@ -435,6 +407,7 @@ function renderSong() {
     tool = el(`<nav class="tool" id="tool">
       <button data-act="capo">${I.capo}<span class="val" id="tcapo"></span></button>
       <button data-act="grid">${I.grid}<span>Accords</span></button>
+      <button data-act="lyrics" id="tlyr">${I.lyrics}<span>Paroles</span></button>
       <button data-act="display">${I.text}<span>Affichage</span></button>
       <button data-act="scroll" id="tscroll">${I.down}<span>Défiler</span></button></nav>`);
     app.appendChild(tool);
@@ -452,7 +425,9 @@ function renderSongParts() {
   if (c.shapeKey) b += `<button class="bd" data-act="capo">Ton <b>${esc(c.shapeKey)}</b></button>`;
   if (st.tr) b += `<button class="bd" data-act="capo">Transposé <b>${fmtTr(st.tr)}</b></button>`;
   if (song.bpm) b += `<span class="bd">♩ = <b>${song.bpm}</b></span>`;
-  if (song.video) b += `<button class="bd" data-act="video">${I.video}Vidéo</button>`;
+  const qy = encodeURIComponent(`${song.title} ${song.artist || ''}`.trim());
+  b += song.video ? `<button class="bd" data-act="video">${I.video}Vidéo</button>` : `<a class="bd" href="https://www.youtube.com/results?search_query=${qy}" target="_blank" rel="noopener">${I.video}YouTube</a>`;
+  b += `<a class="bd" href="https://open.spotify.com/search/${qy}" target="_blank" rel="noopener">${I.spotify}Spotify</a>`;
   b += `<a class="bd" href="${esc(song.url)}" target="_blank" rel="noopener">${I.ext}Site</a>`;
   $('#badges').innerHTML = b;
   $('#tcapo').textContent = st.capo ? 'Capo ' + st.capo : 'Capo';
@@ -462,7 +437,9 @@ function renderSongParts() {
     const v = voicingList(ch)[0];
     return `<button class="mini" data-ci="${i}"><div class="nm">${esc(c.name(ch))}</div>${v ? diagramSVG(v, { lefty }) : ''}</button>`;
   }).join('');
-  $('#strip').classList.toggle('hidden', !st.chords.length);
+  $('#strip').classList.toggle('hidden', !st.chords.length || !!S.settings.lyrics);
+  const tl = $('#tlyr');
+  if (tl) tl.classList.toggle('on', !!S.settings.lyrics);
   renderBody();
 }
 
@@ -494,7 +471,22 @@ function wrapPair(line, maxCols, name) {
   return rows;
 }
 
+function renderLyrics() {
+  const song = S.cur.song;
+  let html = '', gap = true;
+  const line = (x) => { html += `<div class="ly">${esc(x)}</div>`; gap = false; };
+  for (const l of song.lines) {
+    if (l.t === 'h') { html += `<div class="sec"><span>${esc(l.x)}</span></div>`; gap = true; }
+    else if (l.t === 'e') { if (!gap) { html += '<div class="sp"></div>'; gap = true; } }
+    else if (l.t === 'l') line(l.x.trim());
+    else if (l.t === 'p') { const x = l.l.trim(); if (x) line(x); }
+    else if (l.t === 'c') { const x = l.s.map(([, ly]) => ly || '').join('').replace(/\s+/g, ' ').trim(); if (x) line(x); }
+  }
+  $('#sbody').innerHTML = `<div class="lyr">${html || '<p class="t2">Pas de paroles dans ce morceau.</p>'}</div>`;
+}
+
 function renderBody() {
+  if (S.settings.lyrics) { renderLyrics(); return; }
   const st = S.cur, c = st.c, song = st.song;
   const body = $('#sbody');
   const idx = new Map(st.chords.map((ch, i) => [ch.raw, i]));
@@ -561,49 +553,6 @@ window.addEventListener('resize', () => {
   clearTimeout(resizeT);
   resizeT = setTimeout(() => { if (S.cur && S.cur.c && $('#sbody')) renderBody(); }, 150);
 });
-
-// ---------------------------------------------------------------------------
-// Feuilles (pop-up)
-// ---------------------------------------------------------------------------
-let sheetEl = null, backEl = null;
-function openSheet(title, body, { cls = '', onClose = null } = {}) {
-  closeSheet(true);
-  backEl = el('<div class="backdrop"></div>');
-  sheetEl = el(`<div class="sheet ${cls}" role="dialog" aria-modal="true"><div class="grab"><i></i></div><div class="sh"><h3>${esc(title)}</h3><button class="ib" data-close aria-label="Fermer">${I.x}</button></div><div class="sc">${body}</div></div>`);
-  document.body.append(backEl, sheetEl);
-  sheetEl._onClose = onClose;
-  backEl.addEventListener('click', () => closeSheet());
-  backEl.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
-  sheetEl.querySelector('[data-close]').addEventListener('click', () => closeSheet());
-  dragToClose(sheetEl);
-  requestAnimationFrame(() => requestAnimationFrame(() => { backEl && backEl.classList.add('show'); sheetEl && sheetEl.classList.add('show'); }));
-  return sheetEl;
-}
-function closeSheet(instant = false) {
-  if (!sheetEl) return;
-  const s = sheetEl, b = backEl;
-  sheetEl = backEl = null;
-  if (s._onClose) s._onClose();
-  if (instant) { s.remove(); b.remove(); return; }
-  s.classList.remove('show'); b.classList.remove('show');
-  setTimeout(() => { s.remove(); b.remove(); }, 320);
-}
-function dragToClose(sheet) {
-  let y0 = null, dy = 0;
-  const start = (e) => { y0 = e.touches[0].clientY; dy = 0; sheet.style.transition = 'none'; };
-  const move = (e) => { if (y0 == null) return; dy = Math.max(0, e.touches[0].clientY - y0); sheet.style.transform = `translateY(${dy}px)`; e.preventDefault(); };
-  const end = () => {
-    if (y0 == null) return;
-    y0 = null; sheet.style.transition = ''; sheet.style.transform = '';
-    if (dy > 90) closeSheet();
-  };
-  for (const h of [sheet.querySelector('.grab'), sheet.querySelector('.sh')]) {
-    h.addEventListener('touchstart', start, { passive: true });
-    h.addEventListener('touchmove', move, { passive: false });
-    h.addEventListener('touchend', end);
-    h.addEventListener('touchcancel', end);
-  }
-}
 
 // ----- Capo & tonalité -----
 function easeLabel(score) {
@@ -747,7 +696,81 @@ function openDisplay() {
 function openVideo() {
   const v = S.cur && S.cur.song && S.cur.song.video;
   if (!v) return;
-  openSheet('Vidéo', `<div class="video"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(v)}?playsinline=1&rel=0" title="Vidéo YouTube" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`);
+  openSheet('Vidéo', `<div class="video"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(v)}?playsinline=1&rel=0" title="Vidéo YouTube" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div><a class="btn ghost" href="https://www.youtube.com/watch?v=${encodeURIComponent(v)}" target="_blank" rel="noopener">${I.ext} Ouvrir dans YouTube</a>`);
+}
+
+// ----- Spotify : chanson en écoute -> accords -----
+function renderSpotifyBox(sh) {
+  const box = sh.querySelector('#spBox');
+  if (!box) return;
+  if (!spClient()) {
+    box.innerHTML = `<p class="t2">Relie ton compte Spotify (Premium) : la chanson que tu écoutes ouvre ses accords ici.</p>
+      <ol class="steps">
+        <li>Sur <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a>, crée une app (cocher « Web API »).</li>
+        <li>Dans « Redirect URIs », colle cette adresse : <button class="cp" data-copy="${esc(redirectUri())}">${esc(redirectUri())}</button></li>
+        <li>Copie le « Client ID » de l'app et colle-le ici :</li>
+      </ol>
+      <div class="field"><input id="spId" placeholder="Client ID (32 caractères)" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="btn" data-sp="save">OK</button></div>`;
+  } else if (!spConnected()) {
+    box.innerHTML = `<div class="r2"><div><div class="t1">Clé Spotify enregistrée</div><div class="t2">Il reste à te connecter.</div></div><button class="btn" style="margin:0;height:36px" data-sp="login">Connecter</button></div>
+      ${spPending() ? `<p class="t2" style="margin-top:10px">Spotify t'a renvoyé dans Safari ? Colle ici le code affiché là-bas :</p><div class="field"><input id="spCode" placeholder="Code de connexion" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="btn" data-sp="code">OK</button></div><button class="pr-link" data-sp="paste">Coller depuis le presse-papiers</button>` : ''}
+      <button class="pr-link" data-sp="forget">Changer de clé</button>`;
+  } else {
+    box.innerHTML = `<div class="r2"><div><div class="t1">Spotify connecté ✓</div><div class="t2">Touche le logo Spotify en haut de l'accueil pendant que tu écoutes.</div></div><button class="btn ghost" style="margin:0;height:36px" data-sp="logout">Déconnecter</button></div>`;
+  }
+  if (box._wired) return;
+  box._wired = true;
+  box.addEventListener('click', async (e) => {
+    const c = e.target.closest('[data-copy]');
+    if (c) {
+      try { await navigator.clipboard.writeText(c.dataset.copy); toast('Adresse copiée'); } catch (err) { toast('Copie impossible : recopie le texte'); }
+      return;
+    }
+    const b = e.target.closest('[data-sp]');
+    if (!b) return;
+    const a = b.dataset.sp;
+    if (a === 'save') {
+      const v = box.querySelector('#spId').value.trim();
+      if (!/^[0-9a-f]{32}$/i.test(v)) { toast('Le Client ID fait 32 caractères (chiffres et lettres a à f)'); return; }
+      setSpClient(v); renderSpotifyBox(sh); toast('Clé enregistrée');
+    } else if (a === 'login') { try { await spLogin(); } catch (err) { toast(spError(err)); } }
+    else if (a === 'paste' || a === 'code') {
+      let v = box.querySelector('#spCode').value;
+      if (a === 'paste') { try { v = await navigator.clipboard.readText(); box.querySelector('#spCode').value = v; } catch (err) { toast('Colle le code dans le champ (appui long › Coller)'); return; } }
+      try { await spPasteCode(v); toast('Spotify connecté ✓'); renderSpotifyBox(sh); } catch (err) { toast(spError(err)); }
+    } else if (a === 'forget') { setSpClient(''); renderSpotifyBox(sh); }
+    else if (a === 'logout') { spDisconnect(); renderSpotifyBox(sh); toast('Spotify déconnecté'); }
+  });
+}
+
+async function openNowPlaying() {
+  if (!spClient()) { openAbout(); return; }
+  if (!spConnected()) { try { await spLogin(); } catch (e) { toast(spError(e)); } return; }
+  const sh = openSheet('En écoute sur Spotify', '<div class="loading"><div class="spin"></div>Je regarde ce que tu écoutes…</div>');
+  const sc = sh.querySelector('.sc');
+  const draw = async () => {
+    try {
+      const np = await nowPlaying();
+      if (!sh.isConnected) return;
+      if (!np) { sc.innerHTML = `<div class="empty">${I.spotify}<b>Rien en cours</b>Lance une chanson sur Spotify, puis actualise.<br><button class="btn" data-np="again">${I.refresh} Actualiser</button></div>`; return; }
+      const found = matchSongs(np, S.index ? S.index.songs : []);
+      const yt = encodeURIComponent(`${np.title} ${np.artists[0] || ''} accords guitare`);
+      sc.innerHTML = `<div class="np">${np.image ? `<img src="${esc(np.image)}" alt="">` : `<span class="npi">${I.spotify}</span>`}<div><div class="t1">${esc(np.title)}</div><div class="t2">${esc(np.artists.join(', '))}${np.playing ? '' : ' · en pause'}</div></div></div>
+        ${found.length ? `<div class="lbl">Dans Tondrompeo</div><div class="np-list">${found.map(({ s }) => rowHTML(s)).join('')}</div>` : `<p class="t2">Cette chanson n'est pas encore dans la liste.</p><a class="btn ghost" href="https://www.youtube.com/results?search_query=${yt}" target="_blank" rel="noopener">${I.video} Chercher les accords sur YouTube</a>`}
+        <button class="btn ghost" data-np="again">${I.refresh} Actualiser</button>`;
+    } catch (e) {
+      if (!sh.isConnected) return;
+      sc.innerHTML = `<p class="t2">${esc(spError(e))}</p>${e.message === 'login' ? '<button class="btn" data-np="login">Reconnecter Spotify</button>' : ''}`;
+    }
+  };
+  sh.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-np]');
+    if (!b) return;
+    if (b.dataset.np === 'login') { try { await spLogin(); } catch (err) { toast(spError(err)); } return; }
+    sc.innerHTML = '<div class="loading"><div class="spin"></div></div>';
+    draw();
+  });
+  draw();
 }
 
 async function openAbout() {
@@ -757,8 +780,12 @@ async function openAbout() {
     <p><b>Tondrompeo</b> affiche les accords et paroles publiés sur <a href="${SITE}/hira/" target="_blank" rel="noopener">acousticgasy.com</a>, avec le capo réglable, la transposition et les diagrammes d'accords.</p>
     <p>Les chansons sont lues directement sur le site au moment où tu les ouvres : elles appartiennent à leurs auteurs et à acousticgasy.com. Les chansons déjà ouvertes et tes favoris restent disponibles hors connexion.</p>
     <p>Diagrammes : base libre <a href="https://github.com/tombatossals/chords-db" target="_blank" rel="noopener">chords-db</a> (licence MIT), complétée par un calcul automatique pour les accords rares.</p>
+    <div class="lbl">Spotify</div>
+    <div id="spBox"></div>
+    <div class="lbl">Stockage</div>
     <div class="r2"><div><div class="t1">Chansons enregistrées</div><div class="t2">${n} sur cet appareil (favoris toujours gardés)</div></div><button class="btn ghost" style="margin:0;height:36px" data-clear>Vider</button></div>
     <p class="t2" style="margin-top:14px">Version ${APP_V}</p></div>`);
+  renderSpotifyBox(sh);
   sh.addEventListener('click', (e) => {
     if (!e.target.closest('[data-clear]')) return;
     songStore.clearExcept(S.favs).then(() => {
@@ -905,7 +932,7 @@ async function prepareBackup() {
     const data = {
       app: 'tondrompeo', format: 1, date: new Date().toISOString(), parser: PARSER_V,
       index: (S.index ? S.index.songs : []).map(({ id, title, artist, url, date, mod }) => ({ id, title, artist, url, date, mod })),
-      favs: [...S.favs], songs,
+      favs: [...S.favs], practice: practiceData(), songs,
     };
     const name = `tondrompeo-sauvegarde-${new Date().toISOString().slice(0, 10)}.json`;
     backupFile = new File([JSON.stringify(data)], name, { type: 'application/json' });
@@ -951,6 +978,7 @@ async function importBackup(file) {
       store.set('index', S.index);
       ARTISTS = null;
     }
+    if (data.practice) importPractice(data.practice);
     if (Array.isArray(data.favs)) { data.favs.forEach((id) => { if (Number.isInteger(id)) S.favs.add(id); }); store.set('favs', [...S.favs]); }
     S.settings.lib = true; saveSettings();
     toast(`${recs.length} chansons importées ✓`);
@@ -1013,15 +1041,6 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') stopScroll();
 });
 
-function toast(msg) {
-  let t = $('.toast');
-  if (!t) { t = el('<div class="toast" role="status"></div>'); document.body.appendChild(t); }
-  t.textContent = msg;
-  t.classList.add('show');
-  clearTimeout(t._h);
-  t._h = setTimeout(() => t.classList.remove('show'), 2400);
-}
-
 // ---------------------------------------------------------------------------
 // Actions (délégation)
 // ---------------------------------------------------------------------------
@@ -1053,11 +1072,11 @@ document.addEventListener('click', (e) => {
   else if (act === 'video') openVideo();
   else if (act === 'scroll') { auto ? stopScroll() : startScroll(); }
   else if (act === 'retry') route();
-(async () => {
-  await migrateLegacy();
-  await refreshLibCount();
-  autoSync();
-})();
+  else if (act === 'lyrics') {
+    S.settings.lyrics = !S.settings.lyrics; saveSettings();
+    renderSongParts();
+    toast(S.settings.lyrics ? 'Paroles seules' : 'Accords et paroles');
+  } else if (act === 'spotify') openNowPlaying();
 });
 
 // ---------------------------------------------------------------------------
@@ -1066,4 +1085,39 @@ document.addEventListener('click', (e) => {
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
-route();
+function showSpotifyCode(code) {
+  app.innerHTML = `
+  <header class="top sub" id="top"><div class="top-row"><span style="width:40px"></span><div class="top-title">Spotify</div><span style="width:40px"></span></div></header>
+  <main class="prac"><section class="pr-hero">
+    <div class="pr-kicker">Dernière étape</div>
+    <h2>Copie ce code dans l'app</h2>
+    <p class="pr-goal">Spotify t'a renvoyé dans le navigateur au lieu de l'app. Copie ce code, ouvre Tondrompeo depuis l'écran d'accueil, puis ⓘ À propos › Spotify › Coller.</p>
+    <button class="cp" data-copy="${esc(code)}">${esc(code)}</button>
+    <button class="btn wide" style="margin-top:12px" data-copy="${esc(code)}">Copier le code</button>
+    <p class="note">Le code n'est valable que quelques minutes.</p>
+  </section></main>`;
+  app.addEventListener('click', async (e) => {
+    const c = e.target.closest('[data-copy]');
+    if (!c) return;
+    try { await navigator.clipboard.writeText(c.dataset.copy); toast('Code copié ✓'); } catch (err) { toast('Sélectionne le code et copie-le'); }
+  });
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  const sh = sheetOpen();
+  if (sh && sh.querySelector('#spBox')) renderSpotifyBox(sh);
+});
+
+if (/[?&](code|error)=/.test(location.search)) {
+  spHandleCallback().then((r) => {
+    if (r && r.orphan) { showSpotifyCode(r.code); return; }
+    if (r) toast(r.ok ? 'Spotify connecté ✓' : r.error === 'access_denied' ? 'Connexion Spotify annulée' : spError({ message: r.error }));
+    route();
+    if (r && r.ok) setTimeout(openNowPlaying, 400);
+  });
+} else route();
+(async () => {
+  await migrateLegacy();
+  await refreshLibCount();
+  autoSync();
+})();

@@ -108,3 +108,19 @@ export function strum(frets, { down = true } = {}) {
   }
   return true;
 }
+
+/** Contexte audio partagé (accordeur, métronome, sons d'accords) */
+export const audioCtx = audio;
+
+/** Une seule note pincée (son de référence de l'accordeur, exercices) */
+export function pluckNote(midi, dur = 2.4) {
+  const ac = audio();
+  if (!ac) return false;
+  const out = ac.createGain();
+  out.gain.value = 0.5;
+  const lp = ac.createBiquadFilter();
+  lp.type = 'lowpass'; lp.frequency.value = 3600;
+  out.connect(lp); lp.connect(ac.destination);
+  pluck(ac, out, midi, ac.currentTime + 0.03, dur);
+  return true;
+}

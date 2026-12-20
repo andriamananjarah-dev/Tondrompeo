@@ -8,7 +8,13 @@ Application iPhone (web app installable) pour jouer les chansons malgaches publi
 - **Transposition** (changer la tonalité) et choix des altérations (♯ / ♭).
 - **Diagrammes d'accords** : touche n'importe quel accord pour voir le doigté, les autres positions, les notes, et **l'écouter**.
 - Défilement automatique, taille du texte, thème clair/sombre, mode gaucher, écran toujours allumé.
-- **Favoris** et **récents**.
+- **Favoris** et **récents** (onglet Favoris).
+- **Mode paroles** : bouton « Paroles » d'une chanson pour n'afficher que le texte (pour chanter).
+- **YouTube et Spotify** : sur chaque chanson, la vidéo ou une recherche YouTube, et une recherche Spotify.
+- **Accordeur** (micro) : aiguille en cents, cordes reconnues toutes seules, son de référence, accordages Standard, Drop D, ½ ton plus bas, DADGAD, Open G, Open D, diapason réglable.
+- **Pratique** : un programme de 8 semaines depuis le début (une séance de 10 à 15 min par jour), avec « Trop facile » pour passer ce qu'on sait déjà. Exercices guidés : accords, défis d'une minute, rythmes avec métronome, doigts et arpèges, notes vérifiées au micro, et chansons de la liste jouables avec les accords déjà appris (capo réglé automatiquement). Série de jours et minutes de la semaine.
+- **Métronome** (onglet Pratique) avec tempo tapé au doigt.
+- **Spotify (Premium)** : la chanson en écoute sur Spotify ouvre ses accords dans l'app (réglage ci-dessous).
 - **Hors connexion** (bouton ☁︎ en haut de la liste) : « Tout télécharger » enregistre toutes les chansons sur le téléphone, puis les nouvelles chansons du site sont ajoutées automatiquement (tous les 3 jours, à l'ouverture). Si le site est inaccessible, l'app continue avec les chansons enregistrées.
 - **Sauvegarde** : export d'un fichier (chansons, liste, favoris) à garder dans Fichiers/iCloud, et import pour tout restaurer sur un autre téléphone.
 
@@ -17,6 +23,17 @@ Application iPhone (web app installable) pour jouer les chansons malgaches publi
 1. Ouvrir l'adresse GitHub Pages du dépôt dans **Safari** : `https://andriamananjarah-dev.github.io/Tondrompeo/`
 2. Toucher **Partager** puis **« Sur l'écran d'accueil »**.
 3. L'app s'ouvre ensuite en plein écran comme une app normale.
+
+## Relier Spotify (une seule fois)
+
+Spotify demande à chaque utilisateur de créer sa propre « app » de développeur (gratuit, compte Premium exigé par Spotify) :
+
+1. Sur [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard), **Create app** : un nom (ex. Tondrompeo), une description, cocher **Web API**.
+2. Dans **Redirect URIs**, ajouter exactement : `https://andriamananjarah-dev.github.io/Tondrompeo/`
+3. Dans **User Management**, ajouter l'adresse e-mail de ton compte Spotify (et celle d'un ami, 5 personnes au maximum).
+4. Copier le **Client ID**, puis dans l'app : ⓘ À propos › Spotify › coller › OK › Connecter.
+
+Ensuite, le logo Spotify apparaît en haut de l'accueil : touche-le pendant que tu écoutes une chanson.
 
 ## Mise en ligne (GitHub Pages)
 
@@ -33,6 +50,10 @@ Le site est en ligne au bout d'une minute environ. Chaque modification poussée 
 |---|---|
 | `index.html`, `css/app.css` | Page et styles |
 | `js/app.js` | Écrans, navigation, pop-ups, cache |
+| `js/ui.js` | Outils partagés (icônes, pop-ups, stockage) |
+| `js/tuner.js`, `js/pitch.js` | Accordeur et reconnaissance des notes au micro |
+| `js/practice.js` | Programme d'exercices, métronome, chansons jouables |
+| `js/spotify.js` | Liaison Spotify (« en écoute ») |
 | `js/parser.js` | Lecture des articles du site |
 | `js/music.js` | Accords, capo, transposition, doigtés |
 | `js/diagram.js` | Diagrammes SVG et son |
