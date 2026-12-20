@@ -2,7 +2,7 @@
 import { scanChords, parseChordName, parseFretString, parseKey, normQ } from './music.js';
 
 /** Version du format des chansons enregistrées (à augmenter si le lecteur change) */
-export const PARSER_V = 4;
+export const PARSER_V = 5;
 
 const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'IFRAME', 'BUTTON', 'SELECT', 'OPTION', 'SVG', 'IMG', 'FIGURE', 'FORM', 'INPUT', 'VIDEO', 'AUDIO', 'TEMPLATE', 'OBJECT', 'EMBED']);
 const BLOCK = new Set(['P', 'DIV', 'PRE', 'LI', 'UL', 'OL', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'TABLE', 'TR', 'BLOCKQUOTE', 'SECTION', 'ARTICLE', 'FIGCAPTION', 'HR']);
@@ -88,8 +88,9 @@ function parseCpress(cp, song, out) {
     else if (/bpm|tempo/.test(label)) { const n = parseInt(val, 10); if (n) song.bpm = n; }
     else if (label.includes('key') && !label.includes('transpos')) { const k = parseKey(val); if (k && !song.key) song.key = k; }
   }
-  const body = cp.querySelector('.cpress-body') || cp;
-  for (const ln of body.querySelectorAll('.cpress_line')) {
+  // Certains articles placent le bloc ChordPress dans un <p> ou un <span> (HTML invalide) :
+  // le navigateur coupe alors le bloc en morceaux. On lit donc toutes les lignes du document, dans l'ordre.
+  for (const ln of cp.querySelectorAll('.cpress_line')) {
     const cl = ln.classList;
     if (cl.contains('cpress_line--empty')) { out.push({ t: 'e' }); continue; }
     if (cl.contains('cpress_line--comment')) { const x = ln.textContent.replace(/\s+/g, ' ').trim(); if (x) out.push({ t: 'h', x }); continue; }
@@ -290,10 +291,9 @@ export function parsePost(post) {
     capo: t.capo, key: null, bpm: null, video: findVideo(body), fingerings: {}, lines: [], fmt: 'text',
   };
   const raw = [];
-  const cps = body.querySelectorAll('.cpress');
-  if (cps.length) {
+  if (body.querySelector('.cpress_line')) {
     song.fmt = 'cpress';
-    cps.forEach((cp, i) => { if (i) raw.push({ t: 'e' }); parseCpress(cp, song, raw); });
+    parseCpress(body, song, raw);
   } else {
     const pres = [...body.querySelectorAll('pre')].filter((p) => p.textContent.trim());
     if (pres.length) song.fmt = 'pre';

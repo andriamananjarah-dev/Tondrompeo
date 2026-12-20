@@ -4,7 +4,7 @@ import { songStore, migrateLegacy, persistStorage, storageUsed } from './db.js';
 import { chordName, spellTable, keyName, mod12, voicingsFor, makeVoicing, capoRanking, chordPcs, normQ, MIXED } from './music.js';
 import { diagramSVG, strum } from './diagram.js';
 
-const APP_V = '1.1.0';
+const APP_V = '1.1.1';
 const API = 'https://public-api.wordpress.com/rest/v1.1/sites/63088208';
 const SITE = 'https://acousticgasy.com';
 const INDEX_TTL = 6 * 3600e3;
