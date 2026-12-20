@@ -10,7 +10,6 @@ const HEADER_RE = new RegExp(`^[\\[(]?\\s*(?:${HEADER_WORDS})\\b`, 'i');
 const HEADER_PREFIX_RE = new RegExp(`^(\\s*(?:${HEADER_WORDS})\\b[^A-G\\n]*?(?:\\([^)]*\\))?\\s*:?)\\s+(?=[A-G(])(.*)$`, 'i');
 const TAB_RE = /^\s*[eEBGDAbgda]\s*[|:][-–—0-9hpbrxs/\\~|()^.*\s]{4,}$/;
 const META_RE = /^\s*(?:key\b|capo\b|bpm\b|tempo\b|tonalit|to[nm]drompeon|hiran'?ny\b|[-=_—–]{4,})/i;
-const FING_RE = /([A-G][^\s:]{0,10})\s*:\s*([xX0-9]{6})(?=\s|$)/g;
 
 export function htmlDecode(s) {
   return new DOMParser().parseFromString('<!doctype html><body>' + (s || ''), 'text/html').body.textContent;
@@ -181,16 +180,24 @@ function chordLine(s) {
 }
 
 function fingeringLine(s) {
-  const found = [];
-  const rest = s.replace(FING_RE, (m, name, fr) => { found.push([name, fr]); return ' '; });
-  if (!found.length || rest.trim()) return null;
+  const marks = [...s.matchAll(/([A-G][^\s:]{0,10})\s*:/g)];
+  if (!marks.length || s.slice(0, marks[0].index).trim()) return null;
   const list = [];
-  for (const [name, fr] of found) {
-    const ch = parseChordName(name);
-    const frets = parseFretString(fr);
-    if (ch && frets) list.push({ c: ch, f: frets });
+  for (let i = 0; i < marks.length; i++) {
+    const m = marks[i];
+    const seg = s.slice(m.index + m[0].length, i + 1 < marks.length ? marks[i + 1].index : s.length);
+    const re = /(^|[^A-Za-z0-9])([xX0-9]{6})(?![A-Za-z0-9])/g;
+    const found = [];
+    let mm;
+    while ((mm = re.exec(seg))) found.push(mm[2]);
+    const rest = seg.replace(re, '$1').replace(/\([^)]*\)/g, '').replace(/\b(na|sy|or|ou|et|and|ary)\b/gi, '').replace(/[;,/|\s.\-–]+/g, '');
+    if (!found.length || rest.length > 2) return null;
+    const ch = parseChordName(m[1]);
+    const frets = found.map(parseFretString).filter(Boolean);
+    if (!ch || !frets.length) return null;
+    list.push({ c: ch, f: frets });
   }
-  return list.length ? list : null;
+  return list;
 }
 
 function cleanHeader(s) {

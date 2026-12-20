@@ -104,9 +104,9 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 3px; paddi
 .bd.hot b { color: var(--on-accent); }
 .strip { display: flex; gap: 8px; overflow-x: auto; padding: 12px 16px 6px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .strip::-webkit-scrollbar { display: none; }
-.mini { flex: none; width: 74px; padding: 6px 4px 2px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); text-align: center; }
+.mini { flex: none; min-width: 74px; padding: 6px 6px 2px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); text-align: center; }
 .mini:active { border-color: var(--accent); }
-.mini .nm { font-weight: 800; font-size: 14px; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini .nm { font-weight: 800; font-size: 14px; color: var(--accent); white-space: nowrap; }
 .mini svg { width: 64px; display: block; margin: 0 auto; }
 
 .sbody { padding: 8px 16px 0; font-size: calc(17px * var(--fs)); line-height: 1.35; }

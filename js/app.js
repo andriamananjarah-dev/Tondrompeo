@@ -3,8 +3,8 @@ import { parsePost, songChords, splitTitle, splitArtists, chordKey } from './par
 import { chordName, spellTable, keyName, mod12, voicingsFor, makeVoicing, capoRanking, chordPcs, normQ, MIXED } from './music.js';
 import { diagramSVG, strum } from './diagram.js';
 
-const APP_V = '1.0.0';
-const PARSER_V = 3;
+const APP_V = '1.0.1';
+const PARSER_V = 4;
 const API = 'https://public-api.wordpress.com/rest/v1.1/sites/63088208';
 const SITE = 'https://acousticgasy.com';
 const INDEX_TTL = 6 * 3600e3;
@@ -109,7 +109,7 @@ async function api(path) {
 
 function toEntry(p) {
   const t = splitTitle(p.title);
-  return { id: p.ID, title: t.title, artist: t.artist, url: p.URL, date: (p.date || '').slice(0, 10), mod: p.modified, n: norm(t.title + ' ' + t.artist) };
+  return { id: p.ID, title: t.title, artist: t.artist, url: p.URL, date: (p.date || '').slice(0, 10), mod: p.modified, n: norm(t.title + ' ' + t.artist), k: norm(t.title) };
 }
 
 async function loadIndex(force = false) {
@@ -274,7 +274,7 @@ function rowHTML(s, extra = '') {
 }
 
 const letterOf = (t) => { const c = norm(t).charAt(0).toUpperCase(); return c >= 'A' && c <= 'Z' ? c : '#'; };
-const byTitle = (a, b) => a.title.localeCompare(b.title, 'fr', { sensitivity: 'base', numeric: true });
+const byTitle = (a, b) => (a.k || norm(a.title)).localeCompare(b.k || norm(b.title), 'fr', { numeric: true });
 const monthFmt = (d) => { try { return new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { month: 'short', year: 'numeric' }); } catch (e) { return d; } };
 
 function searchSongs(list, q) {
@@ -383,9 +383,11 @@ function calc(st) {
 
 function voicingList(ch, c = S.cur.c) {
   const out = [];
-  const custom = c.shift === 0 ? S.cur.song.fingerings[chordKey(ch)] : null;
-  if (custom) out.push(makeVoicing(custom, null, 'site'));
-  for (const v of voicingsFor(ch, c.shift)) if (!custom || v.frets.join() !== custom.join()) out.push(v);
+  let custom = c.shift === 0 ? S.cur.song.fingerings[chordKey(ch)] : null;
+  if (custom && typeof custom[0] === 'number') custom = [custom];
+  const seen = new Set();
+  for (const f of custom || []) { if (!seen.has(f.join())) { seen.add(f.join()); out.push(makeVoicing(f, null, 'site')); } }
+  for (const v of voicingsFor(ch, c.shift)) if (!seen.has(v.frets.join())) out.push(v);
   return out;
 }
 
@@ -516,7 +518,8 @@ function renderBody() {
     if (!fing.length) return;
     html += `<div class="fing"><span class="fl">Doigtés du site :</span>${fing.map(({ c: ch, f }) => {
       st.fchords.push(ch);
-      return `<b class="ch" data-fi="${st.fchords.length - 1}">${esc(ch.raw)}<small>${f.map((x) => (x < 0 ? 'x' : x)).join('')}</small></b>`;
+      const fs = (typeof f[0] === 'number' ? [f] : f).map((v) => v.map((x) => (x < 0 ? 'x' : x)).join('')).join(' · ');
+      return `<b class="ch" data-fi="${st.fchords.length - 1}">${esc(ch.raw)}<small>${fs}</small></b>`;
     }).join('')}</div>`;
     fing = [];
   };
