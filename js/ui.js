@@ -57,6 +57,8 @@ export const I = {
   spotify: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M7.4 9.5c3.2-1 6.6-.7 9.3.9M7.9 12.7c2.5-.7 5.2-.5 7.4.8M8.5 15.8c1.9-.5 3.8-.4 5.5.5"/></svg>',
   cal: '<svg class="i" viewBox="0 0 24 24"><rect x="3.8" y="5" width="16.4" height="15.2" rx="3"/><path d="M3.8 9.6h16.4M8.4 3v4M15.6 3v4"/></svg>',
   link: '<svg class="i" viewBox="0 0 24 24"><path d="M10 14a4.2 4.2 0 0 0 6 .2l2.8-2.8a4.2 4.2 0 0 0-6-6L11.5 6.7"/><path d="M14 10a4.2 4.2 0 0 0-6-.2l-2.8 2.8a4.2 4.2 0 0 0 6 6l1.3-1.3"/></svg>',
+  edit: '<svg class="i" viewBox="0 0 24 24"><path d="M4.5 19.5l1-4.2L15.8 5a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.7 18.5z"/><path d="M13.6 7.2l3.2 3.2"/></svg>',
+  paste: '<svg class="i" viewBox="0 0 24 24"><rect x="5.5" y="5" width="13" height="15.5" rx="2.2"/><path d="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1"/><path d="M9 11h6M9 14.5h6"/></svg>',
   globe: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.7"/><path d="M3.3 12h17.4M12 3.3c2.3 2.4 3.5 5.3 3.5 8.7s-1.2 6.3-3.5 8.7c-2.3-2.4-3.5-5.3-3.5-8.7S9.7 5.7 12 3.3z"/></svg>',
 };
 

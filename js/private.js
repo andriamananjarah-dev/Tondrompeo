@@ -1,5 +1,5 @@
-// private.js — chansons de ton dépôt privé (copie de tononkira), lues avec une clé GitHub en lecture seule.
-// Rien n'est publié : la clé reste sur ce téléphone et ne sert qu'à lire le dépôt privé.
+// private.js — ton dépôt privé GitHub : copie de tononkira (lecture) et « Mes grilles » (écriture si la clé le permet).
+// Rien n'est publié : la clé reste sur l'appareil et ne sert qu'à ce dépôt privé.
 import { store, norm } from './ui.js';
 import { kvStore } from './db.js';
 
@@ -26,6 +26,43 @@ async function gh(path, { raw = false, etag = null, token = ghToken() } = {}) {
 
 /** Vérifie qu'une clé lit bien le dépôt privé */
 export async function ghCheck(token) { await gh('', { token }); return true; }
+
+// Texte UTF-8 <-> base64 (format des fichiers dans l'API GitHub)
+const b64enc = (text) => {
+  const bytes = new TextEncoder().encode(text);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+};
+const b64dec = (b) => new TextDecoder().decode(Uint8Array.from(atob(String(b).replace(/\s/g, '')), (c) => c.charCodeAt(0)));
+const auth = () => ({ Authorization: `Bearer ${ghToken()}`, Accept: 'application/vnd.github+json' });
+
+/** Lit un fichier du dépôt privé : { sha, text }, ou null s'il n'existe pas encore */
+export async function ghGetFile(path) {
+  const r = await fetch(`${API}/contents/${path}`, { headers: auth(), cache: 'no-store' });
+  if (r.status === 404) return null;
+  if (r.status === 401) throw new Error('badtoken');
+  if (r.status === 403) throw new Error(r.headers.get('x-ratelimit-remaining') === '0' ? 'quota' : 'norepo');
+  if (!r.ok) throw new Error('http');
+  const j = await r.json();
+  const text = j.encoding === 'base64' && j.content ? b64dec(j.content) : (await gh('/contents/' + path, { raw: true })).text;
+  return { sha: j.sha, text };
+}
+
+/** Écrit un fichier du dépôt privé (un commit) ; renvoie son nouveau sha.
+ *  Erreurs : « readonly » (la clé ne peut pas écrire), « conflict » (modifié ailleurs entre-temps). */
+export async function ghPutFile(path, text, sha, message) {
+  const body = { message, content: b64enc(text) };
+  if (sha) body.sha = sha;
+  const r = await fetch(`${API}/contents/${path}`, { method: 'PUT', headers: { ...auth(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (r.status === 401) throw new Error('badtoken');
+  if (r.status === 409 || r.status === 422) throw new Error('conflict');
+  if (r.status === 403 && r.headers.get('x-ratelimit-remaining') === '0') throw new Error('quota');
+  if (r.status === 403 || r.status === 404) throw new Error('readonly');
+  if (!r.ok) throw new Error('http');
+  const j = await r.json();
+  return (j.content && j.content.sha) || null;
+}
 
 export function ghError(e) {
   const m = e && e.message;
@@ -64,7 +101,7 @@ export async function tkForget() { TK = null; await kvStore.del('tk').catch(() =
 export const cleanTitle = (t) => norm(String(t || '')
   .replace(/\s*[([].*?[)\]]\s*/g, ' ')
   .replace(/\s+[-–—]\s+(guitar|gitara|guitare|piano|acoustic|live|version.*|key of.*)$/i, ''));
-const sameArtist = (a, b) => {
+export const sameArtist = (a, b) => {
   const x = norm(a), y = norm(b);
   if (!x || !y) return true;
   if (x.includes(y) || y.includes(x)) return true;

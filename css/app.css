@@ -498,3 +498,28 @@ button.row { width: 100%; text-align: left; }
 .aw-more > svg.i:first-child { width: 20px; height: 20px; color: var(--accent); flex: none; }
 .aw-more .rt { color: var(--accent); }
 .np-miss { margin: 10px 0; }
+
+/* ---------- v1.5 : mes grilles ---------- */
+.my-top { padding: 12px 16px 6px; }
+.my-top .btn { margin: 0; }
+.my-top .t2 { margin: 8px 2px 2px; font-size: 13px; color: var(--muted); }
+.aw-add { margin-top: 12px; }
+.gform { padding: 14px 16px calc(40px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px; max-width: 760px; margin: 0 auto; }
+.fl { display: flex; flex-direction: column; gap: 6px; }
+.fl > span, .fl-h > span { font-size: 13px; font-weight: 700; color: var(--muted); }
+.fl small { font-weight: 500; }
+.fl-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fl input, .fl textarea { width: 100%; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); font: 16px var(--sans); padding: 11px 12px; outline: none; -webkit-appearance: none; appearance: none; }
+.fl input { height: 46px; }
+.fl textarea { font: 16px/1.45 var(--mono); min-height: 40vh; white-space: pre; overflow: auto; resize: vertical; }
+.fl input:focus, .fl textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.gprev { border-radius: 14px; background: var(--card2); padding: 12px 14px; }
+.gprev > b { display: flex; align-items: center; gap: 6px; }
+.gprev > b svg.i { width: 18px; height: 18px; color: #3aa36b; }
+.gprev.warn > b { color: var(--accent); }
+.gprev .t2 { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+.gprev .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 6px; }
+.gprev .chips span { font-weight: 800; color: var(--accent); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px; font-size: 14px; }
+.gform .btn.wide { margin: 4px 0 0; }
+.gform .note { margin: 0; }
+.gform .pr-link.danger { margin-top: 2px; color: #c0392b; }

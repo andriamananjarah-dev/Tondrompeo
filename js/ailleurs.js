@@ -34,10 +34,13 @@ export function elsewhereLinks(q) {
   return `<div class="aw">${SITES.map((s) => linkHTML(s, v)).join('')}</div>`;
 }
 
-/** Feuille « Chercher ailleurs », avec le texte recherché modifiable */
-export function openElsewhere(q) {
-  const sh = openSheet('Chercher ailleurs', `<label class="aw-q">${I.search}<input type="search" enterkeyhint="search" value="${esc(tidy(q))}" aria-label="Texte recherché" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>${elsewhereLinks(q)}`);
+/** Feuille « Chercher ailleurs », avec le texte recherché modifiable.
+ *  onAdd(texte) : bouton « J'ai trouvé une grille : l'ajouter » (coller la grille trouvée dans l'app). */
+export function openElsewhere(q, { onAdd = null } = {}) {
+  const add = onAdd ? `<button class="btn ghost wide aw-add" data-aw="add">${I.plus} J'ai trouvé une grille : l'ajouter</button>` : '';
+  const sh = openSheet('Chercher ailleurs', `<label class="aw-q">${I.search}<input type="search" enterkeyhint="search" value="${esc(tidy(q))}" aria-label="Texte recherché" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>${elsewhereLinks(q)}${add}`);
   const input = sh.querySelector('.aw-q input');
+  if (onAdd) sh.querySelector('[data-aw=add]').addEventListener('click', () => onAdd(tidy(input.value)));
   input.addEventListener('input', () => {
     const v = tidy(input.value);
     sh.querySelectorAll('.aw-row').forEach((a) => { a.href = SITES.find((s) => s.id === a.dataset.site).url(v); });

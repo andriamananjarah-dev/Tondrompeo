@@ -11,6 +11,7 @@ Application iPhone (web app installable) pour jouer les chansons malgaches publi
 - **Favoris** et **récents** (onglet Favoris).
 - **Mode paroles** : bouton « Paroles » d'une chanson pour n'afficher que le texte (pour chanter).
 - **YouTube et Spotify** : sur chaque chanson, la vidéo ou une recherche YouTube, et une recherche Spotify.
+- **Mes grilles** : colle une grille trouvée ailleurs (Facebook, WhatsApp, un site…) : elle devient une chanson de l'app, avec capo, transposition et diagrammes. Formats lus : accords au-dessus des paroles, accords entre crochets `[Am]`, ChordPro, accords en solfège (do, ré, mi…). Les grilles restent sur l'appareil, sont incluses dans la sauvegarde et, si la clé GitHub peut écrire, sont copiées dans le dépôt privé (`perso/grilles.json`) pour les retrouver sur tes autres appareils.
 - **Chercher ailleurs** : sur chaque chanson, et quand une recherche ne trouve rien, des liens vers Chordify (accords trouvés à l'écoute d'une vidéo YouTube, approximatifs), des tutos YouTube, le web (grilles postées sur Facebook, des blogs, en PDF) et Ultimate Guitar. Ce ne sont que des liens : rien n'est copié dans l'app.
 - **Accordeur** (micro) : aiguille en cents, cordes reconnues toutes seules, son de référence, accordages Standard, Drop D, ½ ton plus bas, DADGAD, Open G, Open D, diapason réglable.
 - **Pratique** : un programme de 8 semaines depuis le début (une séance de 10 à 15 min par jour), avec « Trop facile » pour passer ce qu'on sait déjà. Exercices guidés : accords, défis d'une minute, rythmes avec métronome, doigts et arpèges, notes vérifiées au micro, et chansons de la liste jouables avec les accords déjà appris (capo réglé automatiquement). Série de jours et minutes de la semaine.
@@ -45,9 +46,11 @@ Les grilles d'accords de tononkira.serasera.org sont copiées chaque jour dans l
 3. **Repository access** : *Only select repositories* › `tondrompeo-data`.
 4. **Permissions** › *Repository permissions* › **Contents** : *Read-only*.
 5. **Generate token**, puis copier la clé (`github_pat_…`).
-6. Dans l'app : ⓘ À propos › Copie privée (tononkira) › coller › OK.
+6. Dans l'app : ⓘ À propos › Dépôt privé GitHub › coller › OK.
 
-La clé reste sur le téléphone et ne permet que de lire ce dépôt. Les pages de paroles de tononkira ne sont pas copiées : le site y insère des mots parasites pour empêcher la copie, et on respecte ce choix.
+La clé reste sur le téléphone. En lecture seule, elle ne permet que de lire ce dépôt.
+
+**Mes grilles sur tous tes appareils** : pour que l'app copie aussi tes grilles perso dans le dépôt privé (`perso/grilles.json`), donne à la clé le droit d'écrire : github.com › Settings › Developer settings › Fine-grained tokens › ta clé › **Edit** › *Repository permissions* › **Contents : Read and write** › **Update**. La clé ne change pas : rien à recoller. Sans ce droit, les grilles restent sur l'appareil (et dans la sauvegarde exportée). Les pages de paroles de tononkira ne sont pas copiées : le site y insère des mots parasites pour empêcher la copie, et on respecte ce choix.
 
 ## Mise en ligne (GitHub Pages)
 
@@ -69,6 +72,7 @@ Le site est en ligne au bout d'une minute environ. Chaque modification poussée 
 | `js/practice.js` | Programme d'exercices, métronome, chansons jouables |
 | `js/spotify.js` | Liaison Spotify (« en écoute ») |
 | `js/private.js` | Lecture de la copie privée tononkira (clé GitHub) |
+| `js/mine.js` | Mes grilles : lecture d'une grille collée, enregistrement, copie dans le dépôt privé |
 | `js/ailleurs.js` | Liens « Chercher ailleurs » (Chordify, YouTube, web, Ultimate Guitar) |
 | `js/parser.js` | Lecture des articles du site |
 | `js/music.js` | Accords, capo, transposition, doigtés |

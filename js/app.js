@@ -6,11 +6,12 @@ import { diagramSVG, strum } from './diagram.js';
 import { $, esc, norm, el, store, I, toast, openSheet, closeSheet, sheetOpen, onLeave, runLeave } from './ui.js';
 import { showTuner } from './tuner.js';
 import { showPractice, practiceData, importPractice } from './practice.js';
-import { ghToken, setGhToken, ghCheck, ghError, tkData, tkLoadCached, tkRefresh, tkForget, tkMerge, REPO } from './private.js';
+import { ghToken, setGhToken, ghCheck, ghError, tkData, tkLoadCached, tkRefresh, tkForget, tkMerge, REPO, cleanTitle, sameArtist } from './private.js';
 import { spClient, setSpClient, spConnected, spDisconnect, spLogin, spHandleCallback, spPending, spPasteCode, nowPlaying, matchSongs, spError, redirectUri } from './spotify.js';
 import { songQuery, elsewhereLinks, openElsewhere } from './ailleurs.js';
+import { mineLoad, mineList, mineGet, mineSave, mineDelete, mineSync, mineSong, mineExport, mineImport, mineState, guessMeta, safeUrl } from './mine.js';
 
-const APP_V = '1.4.0';
+const APP_V = '1.5.0';
 const API = 'https://public-api.wordpress.com/rest/v1.1/sites/63088208';
 const SITE = 'https://acousticgasy.com';
 const INDEX_TTL = 6 * 3600e3;
@@ -32,7 +33,7 @@ const S = {
   recent: store.get('recent', []),
   index: store.get('index', null),
   sort: store.get('sort', 'az'),
-  q: { songs: '', artists: '', favs: '', recent: '' },
+  q: { songs: '', artists: '', favs: '', recent: '', mine: '' },
   tab: 'songs',
   cur: null,
   loadingIndex: false,
@@ -109,7 +110,8 @@ async function loadIndex(force = false, silent = false) {
 
 // ----- Copie privée tononkira (dépôt privé, clé GitHub) -----
 const isTk = (id) => typeof id === 'string' && id.startsWith('tk');
-const songHash = (id) => (isTk(id) ? '#/tk/' + id.slice(2) : '#/hira/' + id);
+const isMy = (id) => typeof id === 'string' && id.startsWith('my');
+const songHash = (id) => (isTk(id) ? '#/tk/' + id.slice(2) : isMy(id) ? '#/ma/' + id.slice(2) : '#/hira/' + id);
 const agSongs = () => (S.index ? S.index.songs : []);
 let TKM = { key: '', list: [] };
 function tkList() {
@@ -119,8 +121,8 @@ function tkList() {
   if (TKM.key !== key) { TKM = { key, list: tkMerge(agSongs(), d.songs) }; ARTISTS = null; }
   return TKM.list;
 }
-/** Toutes les chansons de la liste (les doublons tononkira sont cachés) */
-const allSongs = () => agSongs().concat(tkList().filter((e) => !e.dup && !e.alt));
+/** Toutes les chansons de la liste (les doublons tononkira sont cachés), avec mes grilles */
+const allSongs = () => agSongs().concat(tkList().filter((e) => !e.dup && !e.alt), mineList());
 function applyTk() { TKM.key = ''; ARTISTS = null; refreshList(); }
 async function startPrivate() {
   if (!ghToken()) return;
@@ -129,7 +131,30 @@ async function startPrivate() {
   try { await tkRefresh(); applyTk(); } catch (e) { /* hors connexion : on garde la copie du téléphone */ }
 }
 
+// ----- Mes grilles (collées dans l'app ; copiées dans le dépôt privé si la clé peut écrire) -----
+function applyMine() {
+  ARTISTS = null;
+  refreshList();
+  const sh = sheetOpen();
+  if (sh && sh.querySelector('#ghBox')) renderPrivateBox(sh);
+}
+let roWarned = false;
+async function syncMine({ quiet = true } = {}) {
+  let r;
+  try { r = await mineSync(); } catch (e) { if (!quiet) toast(ghError(e)); applyMine(); return 'err'; }
+  applyMine();
+  if (r === 'ro' && (!quiet || !roWarned)) { roWarned = true; toast('Grille gardée sur ce téléphone : ta clé GitHub ne peut pas écrire (voir ⓘ)'); }
+  else if (r === 'ok' && !quiet) toast('Copiée dans ton dépôt privé ✓');
+  return r;
+}
+
 async function loadSong(id) {
+  if (isMy(id)) {
+    await mineLoad();
+    const rec = mineGet(id.slice(2));
+    if (!rec) throw new Error('my');
+    return mineSong(rec);
+  }
   if (isTk(id)) {
     const d = tkData() || await tkLoadCached();
     const raw = d && d.songs.find((x) => 'tk' + x.id === id);
@@ -157,7 +182,7 @@ async function loadSong(id) {
   }
 }
 
-const byId = (id) => (isTk(id) ? tkList().find((s) => s.id === id) : agSongs().find((s) => s.id === id)) || null;
+const byId = (id) => (isTk(id) ? tkList().find((s) => s.id === id) : isMy(id) ? mineList().find((s) => s.id === id) : agSongs().find((s) => s.id === id)) || null;
 
 let ARTISTS = null;
 function artists() {
@@ -192,10 +217,13 @@ function route() {
   const [a, b] = parts;
   if (a === 'hira' && b) showSong(+b);
   else if (a === 'tk' && b) showSong('tk' + b);
+  else if (a === 'ma' && b) showSong('my' + b);
+  else if (a === 'ajouter') showEditor(null);
+  else if (a === 'modifier' && b) showEditor(decodeURIComponent(b));
   else if (a === 'artiste' && b) showArtist(decodeURIComponent(b));
   else if (a === 'pratique') { S.cur = null; showPractice(app, ctx, parts.slice(1)); }
   else if (a === 'accordeur') { S.cur = null; showTuner(app, ctx); }
-  else showHome({ artistes: 'artists', favoris: 'favs', recents: 'recent' }[a] || 'songs');
+  else showHome({ artistes: 'artists', favoris: 'favs', recents: 'recent', 'mes-grilles': 'mine' }[a] || 'songs');
   window.scrollTo(0, scrollMem[key] || 0);
 }
 window.addEventListener('hashchange', () => { navDepth++; route(); });
@@ -227,7 +255,7 @@ function tabbar(tab) {
 function showHome(tab) {
   S.tab = tab; S.cur = null;
   const n = S.index?.songs.length;
-  const ph = tab === 'artists' ? 'Rechercher un artiste…' : 'Rechercher un titre, un artiste…';
+  const ph = tab === 'artists' ? 'Rechercher un artiste…' : tab === 'mine' ? 'Rechercher dans mes grilles…' : 'Rechercher un titre, un artiste…';
   const banner = isIOS && !standalone && !store.get('noInstall') && tab === 'songs'
     ? `<div class="install" id="install">Pour l'installer comme une app : touche ${I.share} <b>Partager</b>, puis <b>« Sur l'écran d'accueil »</b>.<button class="x" data-act="noinstall" aria-label="Masquer">${I.x}</button></div>` : '';
   app.innerHTML = `
@@ -240,12 +268,12 @@ function showHome(tab) {
       <button class="ib" data-act="about" aria-label="À propos">${I.info}</button>
     </div>
     <label class="search">${I.search}<input id="q" type="search" enterkeyhint="search" placeholder="${ph}" value="${esc(S.q[tab])}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"><button class="clear ${S.q[tab] ? '' : 'hidden'}" data-act="clearq" aria-label="Effacer">${I.x}</button></label>
-    ${tab === 'favs' || tab === 'recent' ? `<div class="seg"><a href="#/favoris" class="${tab === 'favs' ? 'on' : ''}">Favoris</a><a href="#/recents" class="${tab === 'recent' ? 'on' : ''}">Récents</a></div>` : ''}
+    ${tab === 'favs' || tab === 'recent' || tab === 'mine' ? `<div class="seg"><a href="#/favoris" class="${tab === 'favs' ? 'on' : ''}">Favoris</a><a href="#/recents" class="${tab === 'recent' ? 'on' : ''}">Récents</a><a href="#/mes-grilles" class="${tab === 'mine' ? 'on' : ''}">Mes grilles</a></div>` : ''}
     ${tab === 'songs' ? `<div class="seg"><button data-sort="az" class="${S.sort === 'az' ? 'on' : ''}">A – Z</button><button data-sort="new" class="${S.sort === 'new' ? 'on' : ''}">Nouveautés</button></div>` : ''}
   </header>
   ${banner}
   <main class="list" id="list"></main>
-  ${tabbar(tab === 'recent' ? 'favs' : tab)}`;
+  ${tabbar(tab === 'recent' || tab === 'mine' ? 'favs' : tab)}`;
   const q = $('#q');
   q.addEventListener('input', () => {
     S.q[S.tab] = q.value;
@@ -261,8 +289,8 @@ function showHome(tab) {
 function subText() {
   const n = S.index ? S.index.songs.length : 0;
   if (!n) return 'Chargement… · acousticgasy.com';
-  const tk = tkList().filter((e) => !e.dup && !e.alt).length;
-  return `${n + tk} chansons · ${S.libCount ? `${Math.min(S.libCount, n) + tk} hors connexion` : tk ? 'acousticgasy + tononkira' : 'acousticgasy.com'}`;
+  const tk = tkList().filter((e) => !e.dup && !e.alt).length, my = mineList().length;
+  return `${n + tk + my} chansons · ${S.libCount ? `${Math.min(S.libCount, n) + tk + my} hors connexion` : tk ? 'acousticgasy + tononkira' : 'acousticgasy.com'}`;
 }
 
 function refreshList() {
@@ -272,7 +300,7 @@ function refreshList() {
 }
 
 function rowHTML(s, extra = '') {
-  const ra = [s.artist ? esc(s.artist) : '', s.src === 'tk' ? '<span class="src">tononkira</span>' : ''].filter(Boolean).join(' · ');
+  const ra = [s.artist ? esc(s.artist) : '', s.src === 'tk' ? '<span class="src">tononkira</span>' : s.src === 'my' ? '<span class="src">ma grille</span>' : ''].filter(Boolean).join(' · ');
   return `<a class="row" href="${songHash(s.id)}"><div class="rx"><div class="rt">${esc(s.title)}</div>${ra ? `<div class="ra">${ra}</div>` : ''}</div>${extra}${S.favs.has(s.id) ? `<span class="star">${I.starOn}</span>` : ''}</a>`;
 }
 
@@ -293,12 +321,35 @@ function searchSongs(list, q) {
 }
 
 // Liens vers d'autres sites quand la recherche ne trouve rien dans l'app
-const awBox = (q) => `<div class="aw-box"><div class="lbl">Ou cherche « ${esc(q.trim())} » ailleurs</div>${elsewhereLinks(q)}</div>`;
+const awBox = (q) => `<div class="aw-box"><div class="lbl">Ou cherche « ${esc(q.trim())} » ailleurs</div>${elsewhereLinks(q)}<button class="btn ghost wide aw-add" data-act="addg">${I.plus} J'ai trouvé une grille : l'ajouter</button></div>`;
+
+/** Où sont gardées mes grilles (cet appareil, dépôt privé…) */
+function myStatus() {
+  const ms = mineState();
+  let t = '';
+  if (!ms.n) t = '';
+  else if (!ghToken()) t = 'Sur cet appareil · pour les copier dans ton dépôt privé, ajoute ta clé GitHub (ⓘ)';
+  else if (ms.ro) t = 'Sur cet appareil · ta clé GitHub ne peut pas écrire (ⓘ)';
+  else if (ms.dirty) t = 'Copie dans ton dépôt privé en attente';
+  else if (ms.t) t = 'Copiées dans ton dépôt privé ✓';
+  return t ? `<p class="t2">${t}</p>` : '';
+}
 
 function renderList() {
   const box = $('#list');
   if (!box) return;
   const tab = S.tab;
+  if (tab === 'mine') {
+    const q = S.q.mine;
+    const all = [...mineList()].sort(byTitle);
+    const found = searchSongs(all, q);
+    let h = `<div class="my-top"><a class="btn wide" href="#/ajouter">${I.plus}Ajouter une grille</a>${myStatus()}</div>`;
+    if (found) h += `<div class="count">${found.length} résultat${found.length > 1 ? 's' : ''}</div>` + (found.map((s) => rowHTML(s)).join('') || `<div class="empty compact">${I.search}<b>Aucune grille trouvée</b></div>`);
+    else if (!all.length) h += `<div class="empty compact">${I.lyrics}<b>Pas encore de grille perso</b>Copie une grille trouvée ailleurs (Facebook, WhatsApp, un site…) et colle-la ici : elle devient une chanson de l'app, avec capo, transposition et diagrammes.</div>`;
+    else h += all.map((s) => rowHTML(s)).join('');
+    box.innerHTML = h;
+    return;
+  }
   if (!S.index) {
     box.innerHTML = S.indexError
       ? `<div class="empty">${I.guitar}<b>Impossible de charger la liste</b>Vérifie ta connexion internet.<br><button class="btn" data-act="refresh">${I.refresh} Réessayer</button><br><button class="btn ghost" data-act="offline">${I.upload} Importer une sauvegarde</button></div>`
@@ -317,7 +368,7 @@ function renderList() {
     return;
   }
   let list;
-  if (tab === 'favs') list = agSongs().concat(tkList()).filter((s) => S.favs.has(s.id)).sort(byTitle);
+  if (tab === 'favs') list = agSongs().concat(tkList(), mineList()).filter((s) => S.favs.has(s.id)).sort(byTitle);
   else if (tab === 'recent') list = S.recent.map(byId).filter(Boolean);
   else list = songs;
   const found = searchSongs(list, q);
@@ -358,6 +409,128 @@ function showArtist(name) {
   <main class="list" id="list"><div class="count">${list.length} chanson${list.length > 1 ? 's' : ''}</div>${list.map((s) => rowHTML(s)).join('') || `<div class="empty">${I.user}<b>Artiste introuvable</b></div>`}</main>
   ${tabbar('artists')}`;
   observeHeader();
+}
+
+// ---------------------------------------------------------------------------
+// Mes grilles : ajouter, modifier, supprimer une grille collée
+// ---------------------------------------------------------------------------
+let PREFILL = null;
+/** Ouvre l'écran d'ajout ; prefill = { title, artist, soft } (soft : le titre deviné dans la grille le remplace) */
+function openAdd(prefill = null) { PREFILL = prefill; location.hash = '#/ajouter'; }
+const isArtistName = (name) => { const k = norm(name); return !!k && artists().some((a) => norm(a.name) === k); };
+const dayFmt = (t) => { try { return new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }); } catch (e) { return ''; } };
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u; } };
+
+async function showEditor(id) {
+  S.cur = null;
+  const want = location.hash;
+  app.innerHTML = `
+  <header class="top sub" id="top"><div class="top-row">
+    <button class="back" data-act="back" data-fallback="#/mes-grilles">${I.back}<span>Retour</span></button>
+    <div class="top-title">${id ? 'Modifier la grille' : 'Ajouter une grille'}</div><span style="width:72px"></span>
+  </div></header>
+  <main class="gform" id="gform"><div class="loading"><div class="spin"></div></div></main>`;
+  observeHeader();
+  await mineLoad();
+  if (location.hash !== want) return;
+  const rec = id ? mineGet(id) : null;
+  const f = $('#gform');
+  if (id && !rec) { f.innerHTML = `<div class="empty">${I.lyrics}<b>Grille introuvable</b>Elle a été supprimée.<br><a class="btn" href="#/mes-grilles">Mes grilles</a></div>`; return; }
+  const pre = PREFILL; PREFILL = null;
+  const draft = !rec && !pre ? store.get('gdraft', null) : null;
+  const v = rec || draft || pre || {};
+  f.innerHTML = `
+    <label class="fl"><span>Titre</span><input id="gT" value="${esc(v.title || '')}" placeholder="Ex. Tonga ny alina" autocomplete="off" enterkeyhint="next"></label>
+    <label class="fl"><span>Artiste</span><input id="gA" value="${esc(v.artist || '')}" placeholder="Ex. Mahaleo" autocomplete="off" enterkeyhint="next"></label>
+    <div class="fl"><div class="fl-h"><span>Grille</span><button type="button" class="btn ghost small" data-g="paste">${I.paste}Coller</button></div>
+      <textarea id="gX" wrap="off" rows="14" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Colle ici les accords et les paroles.&#10;&#10;Accords au-dessus des paroles, entre crochets [Am], ou en do ré mi : tout marche."></textarea></div>
+    <div class="gprev" id="gP" aria-live="polite"></div>
+    <label class="fl"><span>Lien de la source <small>(facultatif)</small></span><input id="gS" type="url" inputmode="url" value="${esc(v.src || '')}" placeholder="https://…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+    <button class="btn wide" data-g="save">${I.check}Enregistrer</button>
+    ${rec ? '<button class="pr-link danger" data-g="del">Supprimer cette grille</button>' : ''}
+    <p class="note">Ta grille reste privée : sur cet appareil, et dans ton dépôt GitHub privé si ta clé peut y écrire.</p>`;
+  const T = $('#gT'), A = $('#gA'), X = $('#gX'), Src = $('#gS');
+  X.value = v.text || '';
+  // titre et artiste devinés dans la grille, tant qu'ils n'ont pas été tapés
+  const auto = { t: !T.value || !!(pre && pre.soft && !rec && !draft), a: !A.value };
+  const current = () => ({ id: 'apercu', title: T.value.trim(), artist: A.value.trim(), text: X.value, src: Src.value });
+  const preview = () => {
+    const P = $('#gP');
+    if (!P) return;
+    if (!X.value.trim()) { P.className = 'gprev'; P.innerHTML = `<p class="t2">Copie une grille ailleurs (Facebook, WhatsApp, un site…), puis colle-la ici.</p>`; return; }
+    let song = null;
+    try { song = mineSong(current()); } catch (e) { song = null; }
+    const chords = song ? songChords(song) : [];
+    if (!chords.length) {
+      P.className = 'gprev warn';
+      P.innerHTML = `<b>Aucun accord reconnu</b><p class="t2">Mets les accords sur une ligne à part, au-dessus des paroles (« Am  G  C »), ou entre crochets dans le texte (« [Am]Tiako ianao »).</p>`;
+      return;
+    }
+    const k = song.key;
+    const kn = k ? keyName(k.pc, k.minor, spellTable('auto', k.pc, k.minor)) : '';
+    const lines = song.lines.filter((l) => l.t === 'p' || l.t === 'l' || (l.t === 'c' && !l.o)).length;
+    const parts = song.lines.filter((l) => l.t === 'h').length;
+    P.className = 'gprev ok';
+    P.innerHTML = `<b>${I.check}${chords.length} accord${chords.length > 1 ? 's' : ''} reconnu${chords.length > 1 ? 's' : ''}</b>
+      <div class="chips">${chords.slice(0, 24).map((c) => `<span>${esc(chordName(c, 0, null))}</span>`).join('')}${chords.length > 24 ? '<span>…</span>' : ''}</div>
+      <p class="t2">${[kn ? `Ton ${esc(kn)}` : '', song.capo ? `Capo ${song.capo}` : '', `${lines} ligne${lines > 1 ? 's' : ''}`, parts ? `${parts} partie${parts > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}</p>`;
+  };
+  const saveDraft = () => { if (!rec) store.set('gdraft', { title: T.value, artist: A.value, text: X.value, src: Src.value }); };
+  let timer = 0;
+  const onText = () => {
+    if (auto.t || auto.a) {
+      const g = guessMeta(X.value, isArtistName);
+      if (auto.t && g.title) T.value = g.title;
+      if (auto.a && g.artist) A.value = g.artist;
+    }
+    clearTimeout(timer);
+    timer = setTimeout(() => { preview(); saveDraft(); }, 250);
+  };
+  X.addEventListener('input', onText);
+  T.addEventListener('input', () => { auto.t = !T.value; saveDraft(); });
+  A.addEventListener('input', () => { auto.a = !A.value; saveDraft(); });
+  Src.addEventListener('input', saveDraft);
+  for (const x of [T, A]) x.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); (x === T ? A : X).focus(); } });
+  onLeave(() => clearTimeout(timer));
+  preview();
+  f.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-g]');
+    if (!b) return;
+    const a = b.dataset.g;
+    if (a === 'paste') {
+      try {
+        const txt = await navigator.clipboard.readText();
+        if (!txt || !txt.trim()) { toast('Rien à coller : copie d\'abord une grille'); return; }
+        X.value = txt; onText();
+        X.scrollTop = 0; X.scrollLeft = 0;
+      } catch (err) { toast('Appuie longuement dans la zone de texte, puis « Coller »'); X.focus(); }
+    } else if (a === 'save') {
+      if (!X.value.trim()) { toast('Colle d\'abord une grille'); X.focus(); return; }
+      if (!T.value.trim()) { toast('Donne un titre à la grille'); T.focus(); return; }
+      if (Src.value.trim() && !safeUrl(Src.value)) { toast('Le lien doit commencer par https://'); Src.focus(); return; }
+      let song = null;
+      try { song = mineSong(current()); } catch (err) { song = null; }
+      if ((!song || !songChords(song).length) && !confirm("Aucun accord reconnu dans cette grille. L'enregistrer quand même ?")) return;
+      b.disabled = true;
+      const r = await mineSave({ title: T.value, artist: A.value, text: X.value, src: Src.value }, rec ? rec.id : null);
+      if (!rec) store.del('gdraft');
+      applyMine();
+      toast(rec ? 'Grille modifiée ✓' : 'Grille enregistrée ✓');
+      if (rec && navDepth > 0) goBack('#/ma/' + r.id);
+      else { history.replaceState(null, '', '#/ma/' + r.id); curKey = null; route(); }
+      setTimeout(() => syncMine({ quiet: false }), 900);
+    } else if (a === 'del') {
+      if (!confirm('Supprimer cette grille ?')) return;
+      await mineDelete(rec.id);
+      const mid = 'my' + rec.id;
+      if (S.favs.delete(mid)) store.set('favs', [...S.favs]);
+      S.recent = S.recent.filter((x) => x !== mid); store.set('recent', S.recent);
+      applyMine();
+      toast('Grille supprimée');
+      history.replaceState(null, '', '#/mes-grilles'); curKey = null; route();
+      syncMine();
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -421,6 +594,7 @@ async function showSong(id) {
     if (!S.index) loadIndex();
   } catch (e) {
     if (location.hash !== songHash(id)) return;
+    if (isMy(id)) { $('#song').innerHTML = `<div class="empty">${I.lyrics}<b>Grille introuvable</b>Elle a été supprimée.<br><a class="btn" href="#/mes-grilles">Mes grilles</a></div>`; return; }
     $('#song').innerHTML = `<div class="empty">${I.guitar}<b>Impossible de charger la chanson</b>Vérifie ta connexion internet.<br><button class="btn" data-act="retry">${I.refresh} Réessayer</button>${entry ? `<br><a class="btn ghost" href="${esc(entry.url)}" target="_blank" rel="noopener">${I.ext} Ouvrir sur le site</a>` : ''}</div>`;
   }
 }
@@ -443,7 +617,9 @@ function renderSong() {
     <div class="strip" id="strip"></div>
     <div class="sbody fmt-${song.fmt}" id="sbody"></div>
     <span class="probe" id="probe">MMMMMMMMMMMMMMMMMMMM</span>
-    <p class="credit">Source : <a href="${esc(song.url)}" target="_blank" rel="noopener">« ${esc(song.title)} » sur ${song.src === 'tk' ? 'tononkira.serasera.org' : 'acousticgasy.com'}</a>${song.by ? `, grille de ${esc(song.by)}` : ''}. Tous les accords et paroles appartiennent à leurs auteurs : merci de soutenir le site.</p>`;
+    <p class="credit">${song.src === 'my'
+      ? `Ta grille${song.added ? `, ajoutée le ${esc(dayFmt(song.added))}` : ''}${song.url ? ` · copiée depuis <a href="${esc(song.url)}" target="_blank" rel="noopener">${esc(hostOf(song.url))}</a>` : ''}. Les accords et paroles appartiennent à leurs auteurs.`
+      : `Source : <a href="${esc(song.url)}" target="_blank" rel="noopener">« ${esc(song.title)} » sur ${song.src === 'tk' ? 'tononkira.serasera.org' : 'acousticgasy.com'}</a>${song.by ? `, grille de ${esc(song.by)}` : ''}. Tous les accords et paroles appartiennent à leurs auteurs : merci de soutenir le site.`}</p>`;
   let tool = $('#tool');
   if (!tool) {
     tool = el(`<nav class="tool" id="tool">
@@ -471,13 +647,21 @@ function renderSongParts() {
   b += song.video ? `<button class="bd" data-act="video">${I.video}Vidéo</button>` : `<a class="bd" href="https://www.youtube.com/results?search_query=${qy}" target="_blank" rel="noopener">${I.video}YouTube</a>`;
   b += `<a class="bd" href="https://open.spotify.com/search/${qy}" target="_blank" rel="noopener">${I.spotify}Spotify</a>`;
   b += `<button class="bd" data-act="elsewhere">${I.search}Chercher ailleurs</button>`;
-  b += `<a class="bd" href="${esc(song.url)}" target="_blank" rel="noopener">${I.ext}Site</a>`;
-  // autres versions de la même chanson (acousticgasy / tononkira)
+  if (song.src === 'my') {
+    b += `<a class="bd" href="#/modifier/${encodeURIComponent(String(st.id).slice(2))}">${I.edit}Modifier</a>`;
+    if (song.url) b += `<a class="bd" href="${esc(song.url)}" target="_blank" rel="noopener">${I.ext}Source</a>`;
+  } else b += `<a class="bd" href="${esc(song.url)}" target="_blank" rel="noopener">${I.ext}Site</a>`;
+  // autres versions de la même chanson (acousticgasy / tononkira / mes grilles)
   const me = byId(st.id);
   const twins = isTk(st.id)
     ? [me && me.dup ? byId(me.dup) : null, me && me.alt ? byId(me.alt) : null, ...tkList().filter((e) => me && e.alt === me.id)].filter(Boolean)
-    : tkList().filter((e) => e.dup === st.id);
-  for (const t of twins.slice(0, 4)) b += `<a class="bd" href="${songHash(t.id)}">${I.link}${t.src === 'tk' ? `tononkira${t.by ? ' · ' + esc(t.by) : ''}` : 'acousticgasy'}</a>`;
+    : isMy(st.id) ? [] : tkList().filter((e) => e.dup === st.id);
+  if (me) {
+    const k = cleanTitle(me.title);
+    const pool = isMy(st.id) ? agSongs().concat(tkList().filter((e) => !e.alt)) : mineList();
+    for (const o of pool) if (o.id !== st.id && cleanTitle(o.title) === k && sameArtist(o.artist, me.artist)) twins.push(o);
+  }
+  for (const t of twins.slice(0, 4)) b += `<a class="bd" href="${songHash(t.id)}">${I.link}${t.src === 'tk' ? `tononkira${t.by ? ' · ' + esc(t.by) : ''}` : t.src === 'my' ? 'ma grille' : 'acousticgasy'}</a>`;
   $('#badges').innerHTML = b;
   $('#tcapo').textContent = st.capo ? 'Capo ' + st.capo : 'Capo';
   // bande des diagrammes
@@ -594,7 +778,7 @@ function renderBody() {
   }
   flushFing();
   flushTabs();
-  body.innerHTML = html || `<div class="empty">${I.guitar}<b>Aucun contenu lisible</b>Ouvre la chanson sur le site.</div>`;
+  body.innerHTML = html || `<div class="empty">${I.guitar}<b>Aucun contenu lisible</b>${S.cur.song.src === 'my' ? 'Touche « Modifier » pour vérifier la grille collée.' : 'Ouvre la chanson sur le site.'}</div>`;
 }
 
 let resizeT = 0;
@@ -633,7 +817,7 @@ function openCapo() {
     if (!hasKey) info = st.capo ? `Capo en case <b>${st.capo}</b>.` : 'Sans capo.';
     else if (st.capo) info = `Tu joues les formes de <b>${esc(c.shapeKey)}</b> avec le capo en case <b>${st.capo}</b> : ça sonne en <b>${esc(c.soundKey)}</b>.`;
     else info = `Sans capo : tu joues directement en <b>${esc(c.shapeKey)}</b>.`;
-    if (st.song.capo) info += `<div class="t2">Capo indiqué sur le site : case ${st.song.capo}${st.capo !== st.song.capo ? ` · <a class="link" data-site>Rétablir</a>` : ' ✓'}</div>`;
+    if (st.song.capo) info += `<div class="t2">Capo indiqué ${st.song.src === 'my' ? 'dans la grille' : 'sur le site'} : case ${st.song.capo}${st.capo !== st.song.capo ? ` · <a class="link" data-site>Rétablir</a>` : ' ✓'}</div>`;
     else if (st.capo) info += `<div class="t2">Les accords ont été recalculés pour garder la même tonalité.</div>`;
     sh.querySelector('#capinfo').innerHTML = info;
     const rank = capoRanking(st.chords, st.song.capo, st.tr).slice(0, 5);
@@ -797,11 +981,15 @@ function renderPrivateBox(sh) {
   if (!box) return;
   const d = tkData();
   if (!ghToken()) {
-    box.innerHTML = `<p class="t2">Les grilles copiées depuis tononkira sont dans ton dépôt privé. Pour que l'app les lise, colle ici une clé GitHub en lecture seule (voir les étapes dans le chat) :</p>
+    box.innerHTML = `<p class="t2">Ton dépôt privé garde la copie de tononkira, et peut garder tes grilles perso. Colle ici ta clé GitHub (voir les étapes dans le chat) :</p>
       <div class="field"><input id="ghIn" type="password" placeholder="github_pat_…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="btn" data-gh="save">OK</button></div>`;
   } else {
     const list = tkList(), shown = list.filter((e) => !e.dup && !e.alt).length, dups = list.length - shown;
-    box.innerHTML = `<div class="r2"><div><div class="t1">${d && d.songs ? `${list.length} grilles tononkira` : 'Clé enregistrée'}</div><div class="t2">${d && d.songs ? `${shown} ajoutées à la liste · ${dups} doublon${dups > 1 ? 's' : ''} rangé${dups > 1 ? 's' : ''} sous la chanson d'origine` : 'Copie pas encore chargée'}</div></div><button class="btn" style="margin:0;height:36px" data-gh="sync">${I.refresh}</button></div>
+    const ms = mineState();
+    const myLine = ms.n === 0 ? 'Aucune pour l\'instant' : ms.ro ? 'Sur cet appareil seulement : la clé ne peut pas écrire' : ms.dirty ? 'Copie dans le dépôt en attente' : ms.t ? 'Copiées dans le dépôt privé ✓' : 'Pas encore copiées';
+    box.innerHTML = `<div class="r2"><div><div class="t1">${d && d.songs ? `${list.length} grilles tononkira` : 'Clé enregistrée'}</div><div class="t2">${d && d.songs ? `${shown} ajoutées à la liste · ${dups} doublon${dups > 1 ? 's' : ''} rangé${dups > 1 ? 's' : ''} sous la chanson d'origine` : 'Copie pas encore chargée'}</div></div><button class="btn" style="margin:0;height:36px" data-gh="sync" aria-label="Mettre à jour">${I.refresh}</button></div>
+      <div class="r2"><div><div class="t1">${ms.n} grille${ms.n > 1 ? 's' : ''} perso</div><div class="t2">${myLine}</div></div></div>
+      ${ms.ro ? `<p class="note">Pour copier tes grilles dans le dépôt : sur github.com › Settings › Developer settings › Fine-grained tokens › ta clé › <b>Edit</b> › Repository permissions › <b>Contents : Read and write</b> › <b>Update</b>. La clé reste la même : rien à recoller. Puis touche ${I.refresh} ci-dessus.</p>` : ''}
       <button class="pr-link" data-gh="forget">Retirer la clé de ce téléphone</button>`;
   }
   if (box._wired) return;
@@ -818,14 +1006,20 @@ function renderPrivateBox(sh) {
       b.disabled = false;
       renderPrivateBox(sh);
       try { await tkRefresh(true); applyTk(); toast(`${tkList().length} grilles tononkira chargées`); } catch (err) { toast(ghError(err)); }
+      syncMine();
       renderPrivateBox(sh);
     } else if (a === 'sync') {
       b.disabled = true;
-      try { await tkRefresh(true); applyTk(); toast('Grilles à jour ✓'); } catch (err) { toast(ghError(err)); }
+      try {
+        await tkRefresh(true); applyTk();
+        const r = await mineSync();
+        applyMine();
+        toast(r === 'ro' ? 'Grilles tononkira à jour · ta clé ne peut pas écrire tes grilles perso' : 'Grilles à jour ✓');
+      } catch (err) { toast(ghError(err)); }
       b.disabled = false;
       renderPrivateBox(sh);
     } else if (a === 'forget') {
-      if (!confirm('Retirer la clé et les grilles tononkira de ce téléphone ?')) return;
+      if (!confirm('Retirer la clé et les grilles tononkira de ce téléphone ? (Tes grilles perso restent sur cet appareil.)')) return;
       setGhToken(''); await tkForget(); applyTk(); renderPrivateBox(sh);
     }
   });
@@ -836,14 +1030,16 @@ async function openNowPlaying() {
   if (!spConnected()) { try { await spLogin(); } catch (e) { toast(spError(e)); } return; }
   const sh = openSheet('En écoute sur Spotify', '<div class="loading"><div class="spin"></div>Je regarde ce que tu écoutes…</div>');
   const sc = sh.querySelector('.sc');
+  let lastNp = null;
   const draw = async () => {
     try {
       const np = await nowPlaying();
+      lastNp = np;
       if (!sh.isConnected) return;
       if (!np) { sc.innerHTML = `<div class="empty">${I.spotify}<b>Rien en cours</b>Lance une chanson sur Spotify, puis actualise.<br><button class="btn" data-np="again">${I.refresh} Actualiser</button></div>`; return; }
       const found = matchSongs(np, allSongs());
       sc.innerHTML = `<div class="np">${np.image ? `<img src="${esc(np.image)}" alt="">` : `<span class="npi">${I.spotify}</span>`}<div><div class="t1">${esc(np.title)}</div><div class="t2">${esc(np.artists.join(', '))}${np.playing ? '' : ' · en pause'}</div></div></div>
-        ${found.length ? `<div class="lbl">Dans Tondrompeo</div><div class="np-list">${found.map(({ s }) => rowHTML(s)).join('')}</div>` : `<p class="t2 np-miss">Cette chanson n'est pas encore dans la liste. Cherche ses accords ailleurs :</p>${elsewhereLinks(songQuery(np.title, np.artists[0] || ''))}`}
+        ${found.length ? `<div class="lbl">Dans Tondrompeo</div><div class="np-list">${found.map(({ s }) => rowHTML(s)).join('')}</div>` : `<p class="t2 np-miss">Cette chanson n'est pas encore dans la liste. Cherche ses accords ailleurs :</p>${elsewhereLinks(songQuery(np.title, np.artists[0] || ''))}<button class="btn ghost wide aw-add" data-np="add">${I.plus} J'ai trouvé une grille : l'ajouter</button>`}
         <button class="btn ghost" data-np="again">${I.refresh} Actualiser</button>`;
     } catch (e) {
       if (!sh.isConnected) return;
@@ -854,6 +1050,7 @@ async function openNowPlaying() {
     const b = e.target.closest('[data-np]');
     if (!b) return;
     if (b.dataset.np === 'login') { try { await spLogin(); } catch (err) { toast(spError(err)); } return; }
+    if (b.dataset.np === 'add') { if (lastNp) openAdd({ title: songQuery(lastNp.title), artist: lastNp.artists[0] || '' }); return; }
     sc.innerHTML = '<div class="loading"><div class="spin"></div></div>';
     draw();
   });
@@ -869,7 +1066,7 @@ async function openAbout() {
     <p>Diagrammes : base libre <a href="https://github.com/tombatossals/chords-db" target="_blank" rel="noopener">chords-db</a> (licence MIT), complétée par un calcul automatique pour les accords rares.</p>
     <div class="lbl">Spotify</div>
     <div id="spBox"></div>
-    <div class="lbl">Copie privée (tononkira)</div>
+    <div class="lbl">Dépôt privé GitHub</div>
     <div id="ghBox"></div>
     <div class="lbl">Stockage</div>
     <div class="r2"><div><div class="t1">Chansons enregistrées</div><div class="t2">${n} sur cet appareil (favoris toujours gardés)</div></div><button class="btn ghost" style="margin:0;height:36px" data-clear>Vider</button></div>
@@ -1013,20 +1210,23 @@ async function prepareBackup() {
   const info = () => {
     const el2 = offSheet && offSheet.querySelector('#bkinfo');
     const b = offSheet && offSheet.querySelector('[data-export]');
-    if (el2) el2.textContent = !backupFile ? 'Préparation…' : backupFile.count ? `${backupFile.count} chansons, favoris et liste · ${Math.max(1, Math.round(backupFile.size / 1e6))} Mo` : "Rien à exporter pour l'instant";
+    if (el2) el2.textContent = !backupFile ? 'Préparation…' : backupFile.count ? `${backupFile.nSongs} chanson${backupFile.nSongs > 1 ? 's' : ''}${backupFile.nMine ? `, ${backupFile.nMine} grille${backupFile.nMine > 1 ? 's' : ''} perso` : ''}, favoris et liste · ${Math.max(1, Math.round(backupFile.size / 1e6))} Mo` : "Rien à exporter pour l'instant";
     if (b) b.disabled = !backupFile || !backupFile.count;
   };
   info();
   try {
     const songs = await songStore.all();
+    await mineLoad();
+    const mine = mineExport();
     const data = {
       app: 'tondrompeo', format: 1, date: new Date().toISOString(), parser: PARSER_V,
       index: (S.index ? S.index.songs : []).map(({ id, title, artist, url, date, mod }) => ({ id, title, artist, url, date, mod })),
-      favs: [...S.favs], practice: practiceData(), songs,
+      favs: [...S.favs], practice: practiceData(), mine, songs,
     };
     const name = `tondrompeo-sauvegarde-${new Date().toISOString().slice(0, 10)}.json`;
     backupFile = new File([JSON.stringify(data)], name, { type: 'application/json' });
-    backupFile.count = songs.length;
+    backupFile.count = songs.length + mine.length;
+    backupFile.nSongs = songs.length; backupFile.nMine = mine.length;
   } catch (e) { backupFile = null; }
   info();
 }
@@ -1069,9 +1269,11 @@ async function importBackup(file) {
       ARTISTS = null;
     }
     if (data.practice) importPractice(data.practice);
-    if (Array.isArray(data.favs)) { data.favs.forEach((id) => { if (Number.isInteger(id) || isTk(id)) S.favs.add(id); }); store.set('favs', [...S.favs]); }
+    let nMine = 0;
+    if (Array.isArray(data.mine)) { nMine = await mineImport(data.mine); if (nMine) { applyMine(); syncMine(); } }
+    if (Array.isArray(data.favs)) { data.favs.forEach((id) => { if (Number.isInteger(id) || isTk(id) || isMy(id)) S.favs.add(id); }); store.set('favs', [...S.favs]); }
     S.settings.lib = true; saveSettings();
-    toast(`${recs.length} chansons importées ✓`);
+    toast(`${recs.length} chanson${recs.length > 1 ? 's' : ''}${nMine ? ` et ${nMine} grille${nMine > 1 ? 's' : ''} perso` : ''} importée${recs.length + nMine > 1 ? 's' : ''} ✓`);
     await refreshLibCount();
     refreshList();
     prepareBackup();
@@ -1167,8 +1369,9 @@ document.addEventListener('click', (e) => {
     renderSongParts();
     toast(S.settings.lyrics ? 'Paroles seules' : 'Accords et paroles');
   } else if (act === 'spotify') openNowPlaying();
-  else if (act === 'elsewhere') { const s = S.cur && S.cur.song; if (s) openElsewhere(songQuery(s.title, s.artist)); }
-  else if (act === 'elsewhere-q') openElsewhere(S.q[S.tab] || '');
+  else if (act === 'elsewhere') { const s = S.cur && S.cur.song; if (s) openElsewhere(songQuery(s.title, s.artist), { onAdd: () => openAdd({ title: s.title, artist: s.artist }) }); }
+  else if (act === 'elsewhere-q') openElsewhere(S.q[S.tab] || '', { onAdd: (v) => openAdd({ title: v, soft: true }) });
+  else if (act === 'addg') { const q = (S.q[S.tab] || '').trim(); openAdd(S.tab === 'artists' ? { artist: q } : { title: q, soft: true }); }
 });
 
 // ---------------------------------------------------------------------------
@@ -1211,6 +1414,11 @@ if (/[?&](code|error)=/.test(location.search)) {
 (async () => {
   await migrateLegacy();
   await refreshLibCount();
+  mineLoad().then(() => { applyMine(); if (ghToken()) syncMine(); });
   startPrivate();
   autoSync();
 })();
+// En revenant dans l'app : récupérer les grilles ajoutées sur un autre appareil
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && ghToken() && Date.now() - mineState().t > 5 * 60e3) syncMine();
+});
