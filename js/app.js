@@ -1,14 +1,15 @@
 // app.js — Tondrompeo : accords guitare des chansons d'acousticgasy.com
-import { parsePost, songChords, splitTitle, splitArtists, chordKey, PARSER_V } from './parser.js';
+import { parsePost, songChords, splitTitle, splitArtists, chordKey, PARSER_V, solfegeHTML } from './parser.js';
 import { songStore, migrateLegacy, persistStorage, storageUsed } from './db.js';
 import { chordName, spellTable, keyName, mod12, voicingsFor, makeVoicing, capoRanking, chordPcs, normQ, MIXED } from './music.js';
 import { diagramSVG, strum } from './diagram.js';
 import { $, esc, norm, el, store, I, toast, openSheet, closeSheet, sheetOpen, onLeave, runLeave } from './ui.js';
 import { showTuner } from './tuner.js';
 import { showPractice, practiceData, importPractice } from './practice.js';
+import { ghToken, setGhToken, ghCheck, ghError, tkData, tkLoadCached, tkRefresh, tkForget, tkMerge, REPO } from './private.js';
 import { spClient, setSpClient, spConnected, spDisconnect, spLogin, spHandleCallback, spPending, spPasteCode, nowPlaying, matchSongs, spError, redirectUri } from './spotify.js';
 
-const APP_V = '1.2.0';
+const APP_V = '1.3.0';
 const API = 'https://public-api.wordpress.com/rest/v1.1/sites/63088208';
 const SITE = 'https://acousticgasy.com';
 const INDEX_TTL = 6 * 3600e3;
@@ -105,7 +106,40 @@ async function loadIndex(force = false, silent = false) {
   }
 }
 
+// ----- Copie privée tononkira (dépôt privé, clé GitHub) -----
+const isTk = (id) => typeof id === 'string' && id.startsWith('tk');
+const songHash = (id) => (isTk(id) ? '#/tk/' + id.slice(2) : '#/hira/' + id);
+const agSongs = () => (S.index ? S.index.songs : []);
+let TKM = { key: '', list: [] };
+function tkList() {
+  const d = tkData();
+  if (!d || !d.songs || !d.songs.length) return [];
+  const key = `${S.index ? S.index.t : 0}|${d.t}|${d.songs.length}`;
+  if (TKM.key !== key) { TKM = { key, list: tkMerge(agSongs(), d.songs) }; ARTISTS = null; }
+  return TKM.list;
+}
+/** Toutes les chansons de la liste (les doublons tononkira sont cachés) */
+const allSongs = () => agSongs().concat(tkList().filter((e) => !e.dup && !e.alt));
+function applyTk() { TKM.key = ''; ARTISTS = null; refreshList(); }
+async function startPrivate() {
+  if (!ghToken()) return;
+  await tkLoadCached();
+  applyTk();
+  try { await tkRefresh(); applyTk(); } catch (e) { /* hors connexion : on garde la copie du téléphone */ }
+}
+
 async function loadSong(id) {
+  if (isTk(id)) {
+    const d = tkData() || await tkLoadCached();
+    const raw = d && d.songs.find((x) => 'tk' + x.id === id);
+    if (!raw) throw new Error('tk');
+    const song = parsePost({ ID: id, title: raw.title, URL: `https://tononkira.serasera.org/tononkira/tabs/asehoy/${raw.id}`, content: solfegeHTML(raw.html || '') });
+    song.title = raw.title;
+    song.artist = raw.artist || song.artist;
+    song.src = 'tk';
+    song.by = raw.by || '';
+    return song;
+  }
   const entry = byId(id);
   let cached = null;
   try { cached = await songStore.get(id); } catch (e) { cached = null; }
@@ -122,13 +156,13 @@ async function loadSong(id) {
   }
 }
 
-const byId = (id) => S.index?.songs.find((s) => s.id === id) || null;
+const byId = (id) => (isTk(id) ? tkList().find((s) => s.id === id) : agSongs().find((s) => s.id === id)) || null;
 
 let ARTISTS = null;
 function artists() {
   if (ARTISTS) return ARTISTS;
   const m = new Map();
-  for (const s of S.index?.songs || []) {
+  for (const s of allSongs()) {
     for (const a of splitArtists(s.artist)) {
       const k = norm(a);
       if (!k) continue;
@@ -156,6 +190,7 @@ function route() {
   const parts = key.replace(/^#\/?/, '').split('/');
   const [a, b] = parts;
   if (a === 'hira' && b) showSong(+b);
+  else if (a === 'tk' && b) showSong('tk' + b);
   else if (a === 'artiste' && b) showArtist(decodeURIComponent(b));
   else if (a === 'pratique') { S.cur = null; showPractice(app, ctx, parts.slice(1)); }
   else if (a === 'accordeur') { S.cur = null; showTuner(app, ctx); }
@@ -225,7 +260,8 @@ function showHome(tab) {
 function subText() {
   const n = S.index ? S.index.songs.length : 0;
   if (!n) return 'Chargement… · acousticgasy.com';
-  return `${n} chansons · ${S.libCount ? `${Math.min(S.libCount, n)} hors connexion` : 'acousticgasy.com'}`;
+  const tk = tkList().filter((e) => !e.dup && !e.alt).length;
+  return `${n + tk} chansons · ${S.libCount ? `${Math.min(S.libCount, n) + tk} hors connexion` : tk ? 'acousticgasy + tononkira' : 'acousticgasy.com'}`;
 }
 
 function refreshList() {
@@ -235,7 +271,8 @@ function refreshList() {
 }
 
 function rowHTML(s, extra = '') {
-  return `<a class="row" href="#/hira/${s.id}"><div class="rx"><div class="rt">${esc(s.title)}</div>${s.artist ? `<div class="ra">${esc(s.artist)}</div>` : ''}</div>${extra}${S.favs.has(s.id) ? `<span class="star">${I.starOn}</span>` : ''}</a>`;
+  const ra = [s.artist ? esc(s.artist) : '', s.src === 'tk' ? '<span class="src">tononkira</span>' : ''].filter(Boolean).join(' · ');
+  return `<a class="row" href="${songHash(s.id)}"><div class="rx"><div class="rt">${esc(s.title)}</div>${ra ? `<div class="ra">${ra}</div>` : ''}</div>${extra}${S.favs.has(s.id) ? `<span class="star">${I.starOn}</span>` : ''}</a>`;
 }
 
 const letterOf = (t) => { const c = norm(t).charAt(0).toUpperCase(); return c >= 'A' && c <= 'Z' ? c : '#'; };
@@ -264,7 +301,7 @@ function renderList() {
       : '<div class="loading"><div class="spin"></div>Chargement des chansons…</div>';
     return;
   }
-  const songs = S.index.songs;
+  const songs = allSongs();
   const q = S.q[tab];
   let html = '';
   if (tab === 'artists') {
@@ -276,7 +313,7 @@ function renderList() {
     return;
   }
   let list;
-  if (tab === 'favs') list = songs.filter((s) => S.favs.has(s.id)).sort(byTitle);
+  if (tab === 'favs') list = agSongs().concat(tkList()).filter((s) => S.favs.has(s.id)).sort(byTitle);
   else if (tab === 'recent') list = S.recent.map(byId).filter(Boolean);
   else list = songs;
   const found = searchSongs(list, q);
@@ -371,14 +408,14 @@ async function showSong(id) {
   S.cur = { id, loading: true };
   try {
     const song = await loadSong(id);
-    if (location.hash !== '#/hira/' + id) return;
+    if (location.hash !== songHash(id)) return;
     const st = { id, song, chords: songChords(song), ...songPrefs(song) };
     S.cur = st;
     renderSong();
     requestWake();
     if (!S.index) loadIndex();
   } catch (e) {
-    if (location.hash !== '#/hira/' + id) return;
+    if (location.hash !== songHash(id)) return;
     $('#song').innerHTML = `<div class="empty">${I.guitar}<b>Impossible de charger la chanson</b>Vérifie ta connexion internet.<br><button class="btn" data-act="retry">${I.refresh} Réessayer</button>${entry ? `<br><a class="btn ghost" href="${esc(entry.url)}" target="_blank" rel="noopener">${I.ext} Ouvrir sur le site</a>` : ''}</div>`;
   }
 }
@@ -401,7 +438,7 @@ function renderSong() {
     <div class="strip" id="strip"></div>
     <div class="sbody fmt-${song.fmt}" id="sbody"></div>
     <span class="probe" id="probe">MMMMMMMMMMMMMMMMMMMM</span>
-    <p class="credit">Source : <a href="${esc(song.url)}" target="_blank" rel="noopener">« ${esc(song.title)} » sur acousticgasy.com</a>. Tous les accords et paroles appartiennent à leurs auteurs : merci de soutenir le site.</p>`;
+    <p class="credit">Source : <a href="${esc(song.url)}" target="_blank" rel="noopener">« ${esc(song.title)} » sur ${song.src === 'tk' ? 'tononkira.serasera.org' : 'acousticgasy.com'}</a>${song.by ? `, grille de ${esc(song.by)}` : ''}. Tous les accords et paroles appartiennent à leurs auteurs : merci de soutenir le site.</p>`;
   let tool = $('#tool');
   if (!tool) {
     tool = el(`<nav class="tool" id="tool">
@@ -429,6 +466,12 @@ function renderSongParts() {
   b += song.video ? `<button class="bd" data-act="video">${I.video}Vidéo</button>` : `<a class="bd" href="https://www.youtube.com/results?search_query=${qy}" target="_blank" rel="noopener">${I.video}YouTube</a>`;
   b += `<a class="bd" href="https://open.spotify.com/search/${qy}" target="_blank" rel="noopener">${I.spotify}Spotify</a>`;
   b += `<a class="bd" href="${esc(song.url)}" target="_blank" rel="noopener">${I.ext}Site</a>`;
+  // autres versions de la même chanson (acousticgasy / tononkira)
+  const me = byId(st.id);
+  const twins = isTk(st.id)
+    ? [me && me.dup ? byId(me.dup) : null, me && me.alt ? byId(me.alt) : null, ...tkList().filter((e) => me && e.alt === me.id)].filter(Boolean)
+    : tkList().filter((e) => e.dup === st.id);
+  for (const t of twins.slice(0, 4)) b += `<a class="bd" href="${songHash(t.id)}">${I.link}${t.src === 'tk' ? `tononkira${t.by ? ' · ' + esc(t.by) : ''}` : 'acousticgasy'}</a>`;
   $('#badges').innerHTML = b;
   $('#tcapo').textContent = st.capo ? 'Capo ' + st.capo : 'Capo';
   // bande des diagrammes
@@ -743,6 +786,45 @@ function renderSpotifyBox(sh) {
   });
 }
 
+function renderPrivateBox(sh) {
+  const box = sh.querySelector('#ghBox');
+  if (!box) return;
+  const d = tkData();
+  if (!ghToken()) {
+    box.innerHTML = `<p class="t2">Les grilles copiées depuis tononkira sont dans ton dépôt privé. Pour que l'app les lise, colle ici une clé GitHub en lecture seule (voir les étapes dans le chat) :</p>
+      <div class="field"><input id="ghIn" type="password" placeholder="github_pat_…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="btn" data-gh="save">OK</button></div>`;
+  } else {
+    const list = tkList(), shown = list.filter((e) => !e.dup && !e.alt).length, dups = list.length - shown;
+    box.innerHTML = `<div class="r2"><div><div class="t1">${d && d.songs ? `${list.length} grilles tononkira` : 'Clé enregistrée'}</div><div class="t2">${d && d.songs ? `${shown} ajoutées à la liste · ${dups} doublon${dups > 1 ? 's' : ''} rangé${dups > 1 ? 's' : ''} sous la chanson d'origine` : 'Copie pas encore chargée'}</div></div><button class="btn" style="margin:0;height:36px" data-gh="sync">${I.refresh}</button></div>
+      <button class="pr-link" data-gh="forget">Retirer la clé de ce téléphone</button>`;
+  }
+  if (box._wired) return;
+  box._wired = true;
+  box.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-gh]');
+    if (!b) return;
+    const a = b.dataset.gh;
+    if (a === 'save') {
+      const v = box.querySelector('#ghIn').value.trim();
+      if (v.length < 20) { toast('Colle la clé complète'); return; }
+      b.disabled = true;
+      try { await ghCheck(v); setGhToken(v); toast('Clé acceptée ✓'); } catch (err) { toast(ghError(err)); b.disabled = false; return; }
+      b.disabled = false;
+      renderPrivateBox(sh);
+      try { await tkRefresh(true); applyTk(); toast(`${tkList().length} grilles tononkira chargées`); } catch (err) { toast(ghError(err)); }
+      renderPrivateBox(sh);
+    } else if (a === 'sync') {
+      b.disabled = true;
+      try { await tkRefresh(true); applyTk(); toast('Grilles à jour ✓'); } catch (err) { toast(ghError(err)); }
+      b.disabled = false;
+      renderPrivateBox(sh);
+    } else if (a === 'forget') {
+      if (!confirm('Retirer la clé et les grilles tononkira de ce téléphone ?')) return;
+      setGhToken(''); await tkForget(); applyTk(); renderPrivateBox(sh);
+    }
+  });
+}
+
 async function openNowPlaying() {
   if (!spClient()) { openAbout(); return; }
   if (!spConnected()) { try { await spLogin(); } catch (e) { toast(spError(e)); } return; }
@@ -753,7 +835,7 @@ async function openNowPlaying() {
       const np = await nowPlaying();
       if (!sh.isConnected) return;
       if (!np) { sc.innerHTML = `<div class="empty">${I.spotify}<b>Rien en cours</b>Lance une chanson sur Spotify, puis actualise.<br><button class="btn" data-np="again">${I.refresh} Actualiser</button></div>`; return; }
-      const found = matchSongs(np, S.index ? S.index.songs : []);
+      const found = matchSongs(np, allSongs());
       const yt = encodeURIComponent(`${np.title} ${np.artists[0] || ''} accords guitare`);
       sc.innerHTML = `<div class="np">${np.image ? `<img src="${esc(np.image)}" alt="">` : `<span class="npi">${I.spotify}</span>`}<div><div class="t1">${esc(np.title)}</div><div class="t2">${esc(np.artists.join(', '))}${np.playing ? '' : ' · en pause'}</div></div></div>
         ${found.length ? `<div class="lbl">Dans Tondrompeo</div><div class="np-list">${found.map(({ s }) => rowHTML(s)).join('')}</div>` : `<p class="t2">Cette chanson n'est pas encore dans la liste.</p><a class="btn ghost" href="https://www.youtube.com/results?search_query=${yt}" target="_blank" rel="noopener">${I.video} Chercher les accords sur YouTube</a>`}
@@ -782,10 +864,13 @@ async function openAbout() {
     <p>Diagrammes : base libre <a href="https://github.com/tombatossals/chords-db" target="_blank" rel="noopener">chords-db</a> (licence MIT), complétée par un calcul automatique pour les accords rares.</p>
     <div class="lbl">Spotify</div>
     <div id="spBox"></div>
+    <div class="lbl">Copie privée (tononkira)</div>
+    <div id="ghBox"></div>
     <div class="lbl">Stockage</div>
     <div class="r2"><div><div class="t1">Chansons enregistrées</div><div class="t2">${n} sur cet appareil (favoris toujours gardés)</div></div><button class="btn ghost" style="margin:0;height:36px" data-clear>Vider</button></div>
     <p class="t2" style="margin-top:14px">Version ${APP_V}</p></div>`);
   renderSpotifyBox(sh);
+  renderPrivateBox(sh);
   sh.addEventListener('click', (e) => {
     if (!e.target.closest('[data-clear]')) return;
     songStore.clearExcept(S.favs).then(() => {
@@ -979,7 +1064,7 @@ async function importBackup(file) {
       ARTISTS = null;
     }
     if (data.practice) importPractice(data.practice);
-    if (Array.isArray(data.favs)) { data.favs.forEach((id) => { if (Number.isInteger(id)) S.favs.add(id); }); store.set('favs', [...S.favs]); }
+    if (Array.isArray(data.favs)) { data.favs.forEach((id) => { if (Number.isInteger(id) || isTk(id)) S.favs.add(id); }); store.set('favs', [...S.favs]); }
     S.settings.lib = true; saveSettings();
     toast(`${recs.length} chansons importées ✓`);
     await refreshLibCount();
@@ -1119,5 +1204,6 @@ if (/[?&](code|error)=/.test(location.search)) {
 (async () => {
   await migrateLegacy();
   await refreshLibCount();
+  startPrivate();
   autoSync();
 })();

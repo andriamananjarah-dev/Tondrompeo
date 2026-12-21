@@ -3,14 +3,19 @@
 
 const DB_NAME = 'tondrompeo';
 const STORE = 'songs';
+const KV = 'kv';            // données diverses (copie privée tononkira…)
 let dbp = null;
 
 function openDB() {
   if (!dbp) {
     dbp = new Promise((resolve, reject) => {
       if (!('indexedDB' in window)) { reject(new Error('IndexedDB indisponible')); return; }
-      const r = indexedDB.open(DB_NAME, 1);
-      r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains(STORE)) r.result.createObjectStore(STORE, { keyPath: 'id' }); };
+      const r = indexedDB.open(DB_NAME, 2);
+      r.onupgradeneeded = () => {
+        const db = r.result;
+        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' });
+        if (!db.objectStoreNames.contains(KV)) db.createObjectStore(KV);
+      };
       r.onsuccess = () => resolve(r.result);
       r.onerror = () => reject(r.error);
       r.onblocked = () => reject(new Error('Base bloquée'));
@@ -19,11 +24,11 @@ function openDB() {
   return dbp;
 }
 
-function run(mode, fn) {
+function run(mode, fn, name = STORE) {
   return openDB().then((db) => new Promise((resolve, reject) => {
-    const t = db.transaction(STORE, mode);
+    const t = db.transaction(name, mode);
     let out;
-    fn(t.objectStore(STORE), (v) => { out = v; });
+    fn(t.objectStore(name), (v) => { out = v; });
     t.oncomplete = () => resolve(out);
     t.onerror = () => reject(t.error);
     t.onabort = () => reject(t.error || new Error('Transaction annulée'));
@@ -95,3 +100,16 @@ export async function storageUsed() {
   try { if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); return e.usage || 0; } } catch (e) { /* rien */ }
   return 0;
 }
+
+/** Petites données clé → valeur (copie privée tononkira…) */
+export const kvStore = {
+  get: (k) => guard(
+    () => run('readonly', (s, set) => { const r = s.get(k); r.onsuccess = () => set(r.result ?? null); }, KV),
+    () => { try { return JSON.parse(localStorage.getItem('tp:kv:' + k)); } catch (e) { return null; } }),
+  set: (k, v) => guard(
+    () => run('readwrite', (s) => { s.put(v, k); }, KV),
+    () => { try { localStorage.setItem('tp:kv:' + k, JSON.stringify(v)); } catch (e) { /* plein */ } }),
+  del: (k) => guard(
+    () => run('readwrite', (s) => { s.delete(k); }, KV),
+    () => { try { localStorage.removeItem('tp:kv:' + k); } catch (e) { /* rien */ } }),
+};

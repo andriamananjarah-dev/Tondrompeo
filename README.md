@@ -35,6 +35,19 @@ Spotify demande à chaque utilisateur de créer sa propre « app » de développ
 
 Ensuite, le logo Spotify apparaît en haut de l'accueil : touche-le pendant que tu écoutes une chanson.
 
+## Grilles tononkira (copie privée)
+
+Les grilles d'accords de tononkira.serasera.org sont copiées chaque jour dans le dépôt **privé** `tondrompeo-data` (jamais dans ce dépôt public). Les grilles écrites en solfège (do, ré, mi… : « rem » = Dm) sont converties automatiquement, et les doublons avec acousticgasy sont rangés sous la chanson d'origine. Pour que l'app les affiche, il faut une clé GitHub en lecture seule, à créer une fois :
+
+1. Ouvrir [github.com/settings/personal-access-tokens/new](https://github.com/settings/personal-access-tokens/new).
+2. Nom : `Tondrompeo iPhone` ; expiration : la plus longue proposée.
+3. **Repository access** : *Only select repositories* › `tondrompeo-data`.
+4. **Permissions** › *Repository permissions* › **Contents** : *Read-only*.
+5. **Generate token**, puis copier la clé (`github_pat_…`).
+6. Dans l'app : ⓘ À propos › Copie privée (tononkira) › coller › OK.
+
+La clé reste sur le téléphone et ne permet que de lire ce dépôt. Les pages de paroles de tononkira ne sont pas copiées : le site y insère des mots parasites pour empêcher la copie, et on respecte ce choix.
+
 ## Mise en ligne (GitHub Pages)
 
 Dans le dépôt : **Settings → Pages → Build and deployment → Source : « Deploy from a branch » → Branch : `main` / `(root)` → Save**.
@@ -54,6 +67,7 @@ Le site est en ligne au bout d'une minute environ. Chaque modification poussée 
 | `js/tuner.js`, `js/pitch.js` | Accordeur et reconnaissance des notes au micro |
 | `js/practice.js` | Programme d'exercices, métronome, chansons jouables |
 | `js/spotify.js` | Liaison Spotify (« en écoute ») |
+| `js/private.js` | Lecture de la copie privée tononkira (clé GitHub) |
 | `js/parser.js` | Lecture des articles du site |
 | `js/music.js` | Accords, capo, transposition, doigtés |
 | `js/diagram.js` | Diagrammes SVG et son |

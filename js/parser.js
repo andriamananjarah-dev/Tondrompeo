@@ -350,3 +350,35 @@ export function songChords(song) {
   for (const l of song.lines) for (const c of lineChords(l)) if (!seen.has(c.raw)) seen.set(c.raw, c);
   return [...seen.values()];
 }
+
+// ---------------------------------------------------------------------------
+// Accords en solfège (do, ré, mi… : « rem » = Dm, « sib » = B♭), fréquents sur les sites malgaches.
+// Une ligne n'est convertie que si TOUS ses mots sont des accords ; les colonnes sont gardées.
+// ---------------------------------------------------------------------------
+const SOLF = { do: 'C', re: 'D', mi: 'E', fa: 'F', sol: 'G', la: 'A', si: 'B' };
+const SOLF_RE = /^(do|r[ée]|mi|fa|sol|la|si)([#♯b♭]?)((?:m(?!aj)|min)?(?:maj7|M7|7M|maj|7|6|9|11|13|sus2|sus4|sus|dim7?|dim|aug|add9|add2|\+|°)?(?:\([#b♭]?\d+\))?)$/i;
+function solfegeToken(tok) {
+  const parts = tok.replace(/[.,;:!]+$/, '').split('/');
+  const out = [];
+  for (const p of parts) {
+    const m = SOLF_RE.exec(p);
+    if (!m) return null;
+    out.push(SOLF[m[1].toLowerCase().replace('é', 'e')] + m[2].replace('♯', '#').replace('♭', 'b') + (m[3] || '').replace(/^min/i, 'm'));
+  }
+  // « sol/si » = accord avec basse ; « do/fa/do » = trois accords enchaînés
+  return out.join(out.length > 2 ? ' ' : '/');
+}
+export function solfegeToLetters(text) {
+  return String(text).split('\n').map((line) => {
+    const toks = line.trim().split(/\s+/).filter(Boolean);
+    if (!toks.length) return line;
+    // « la la la » chanté : la même syllabe répétée, séparée d'un seul espace, ce sont des paroles
+    if (toks.length > 1 && new Set(toks.map((t) => t.toLowerCase())).size === 1 && /^\S+( \S+)+$/.test(line.trim())) return line;
+    const conv = toks.map(solfegeToken);
+    if (conv.some((c) => c == null)) return line;
+    let i = 0;
+    return line.replace(/\S+/g, (w) => conv[i++].padEnd(w.length, ' '));
+  }).join('\n');
+}
+/** Applique la conversion au texte des blocs <pre> d'un contenu HTML */
+export const solfegeHTML = (html) => String(html || '').replace(/(<pre[^>]*>)([\s\S]*?)(<\/pre>)/gi, (m, a, b, c) => a + solfegeToLetters(b) + c);
