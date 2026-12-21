@@ -479,3 +479,22 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 3px; paddi
 /* ---------- Copie privée tononkira ---------- */
 .ra .src { display: inline-block; padding: 0 6px; border-radius: 6px; background: var(--card2); font-size: 11.5px; font-weight: 700; color: var(--accent); vertical-align: 1px; }
 .field input[type=password] { font-family: var(--mono); letter-spacing: .04em; }
+
+/* ---------- v1.4 : chercher ailleurs ---------- */
+.aw { display: flex; flex-direction: column; gap: 8px; }
+.aw-row { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
+.aw-row > svg.i:first-child { width: 22px; height: 22px; color: var(--accent); flex: none; }
+.aw-row > svg.i:last-child { width: 16px; height: 16px; color: var(--muted); flex: none; }
+.aw-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.aw-t b { font-size: 15.5px; }
+.aw-t small { font-size: 12.5px; color: var(--muted); line-height: 1.3; }
+.aw-box { padding: 0 16px 28px; }
+.aw-box .lbl { margin-top: 4px; text-transform: none; letter-spacing: 0; font-size: 13.5px; }
+.aw-q { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; margin: 2px 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card2); }
+.aw-q svg.i { width: 18px; height: 18px; color: var(--muted); flex: none; }
+.aw-q input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: var(--text); font: 16px var(--sans); outline: none; -webkit-appearance: none; appearance: none; }
+.empty.compact { padding: 36px 28px 20px; }
+button.row { width: 100%; text-align: left; }
+.aw-more > svg.i:first-child { width: 20px; height: 20px; color: var(--accent); flex: none; }
+.aw-more .rt { color: var(--accent); }
+.np-miss { margin: 10px 0; }

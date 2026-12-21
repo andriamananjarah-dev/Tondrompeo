@@ -8,8 +8,9 @@ import { showTuner } from './tuner.js';
 import { showPractice, practiceData, importPractice } from './practice.js';
 import { ghToken, setGhToken, ghCheck, ghError, tkData, tkLoadCached, tkRefresh, tkForget, tkMerge, REPO } from './private.js';
 import { spClient, setSpClient, spConnected, spDisconnect, spLogin, spHandleCallback, spPending, spPasteCode, nowPlaying, matchSongs, spError, redirectUri } from './spotify.js';
+import { songQuery, elsewhereLinks, openElsewhere } from './ailleurs.js';
 
-const APP_V = '1.3.0';
+const APP_V = '1.4.0';
 const API = 'https://public-api.wordpress.com/rest/v1.1/sites/63088208';
 const SITE = 'https://acousticgasy.com';
 const INDEX_TTL = 6 * 3600e3;
@@ -291,6 +292,9 @@ function searchSongs(list, q) {
   return res.sort((a, b) => a[0] - b[0] || byTitle(a[1], b[1])).map((x) => x[1]);
 }
 
+// Liens vers d'autres sites quand la recherche ne trouve rien dans l'app
+const awBox = (q) => `<div class="aw-box"><div class="lbl">Ou cherche « ${esc(q.trim())} » ailleurs</div>${elsewhereLinks(q)}</div>`;
+
 function renderList() {
   const box = $('#list');
   if (!box) return;
@@ -308,7 +312,7 @@ function renderList() {
     let list = artists();
     if (q) { const w = norm(q); list = list.filter((a) => norm(a.name).includes(w)); }
     html = list.map((a) => `<a class="row" href="#/artiste/${encodeURIComponent(a.name)}"><div class="av">${esc(a.name.replace(/^[^A-Za-zÀ-ÿ0-9]+/, '').charAt(0).toUpperCase() || '#')}</div><div class="rx"><div class="rt">${esc(a.name)}</div><div class="ra">${a.songs.length} chanson${a.songs.length > 1 ? 's' : ''}</div></div><span class="chev">${I.next}</span></a>`).join('');
-    if (!list.length) html = `<div class="empty">${I.user}<b>Aucun artiste trouvé</b></div>`;
+    if (!list.length) html = `<div class="empty compact">${I.user}<b>Aucun artiste trouvé</b></div>${q.trim() ? awBox(q) : ''}`;
     box.innerHTML = html;
     return;
   }
@@ -319,7 +323,8 @@ function renderList() {
   const found = searchSongs(list, q);
   if (found) {
     html = `<div class="count">${found.length} résultat${found.length > 1 ? 's' : ''}</div>` + found.map((s) => rowHTML(s)).join('');
-    if (!found.length) html = `<div class="empty">${I.search}<b>Aucune chanson trouvée</b>Essaie avec une partie du titre ou le nom de l'artiste.</div>`;
+    if (!found.length) html = `<div class="empty compact">${I.search}<b>Aucune chanson trouvée</b>Essaie avec une partie du titre ou le nom de l'artiste.</div>${tab === 'songs' ? awBox(q) : ''}`;
+    else if (tab === 'songs') html += `<button class="row aw-more" data-act="elsewhere-q">${I.search}<div class="rx"><div class="rt">Chercher ailleurs</div><div class="ra">« ${esc(q.trim())} » sur Chordify, YouTube, le web…</div></div><span class="chev">${I.next}</span></button>`;
   } else if (tab === 'songs' && S.sort === 'az') {
     let last = '';
     for (const s of [...list].sort(byTitle)) {
@@ -465,6 +470,7 @@ function renderSongParts() {
   const qy = encodeURIComponent(`${song.title} ${song.artist || ''}`.trim());
   b += song.video ? `<button class="bd" data-act="video">${I.video}Vidéo</button>` : `<a class="bd" href="https://www.youtube.com/results?search_query=${qy}" target="_blank" rel="noopener">${I.video}YouTube</a>`;
   b += `<a class="bd" href="https://open.spotify.com/search/${qy}" target="_blank" rel="noopener">${I.spotify}Spotify</a>`;
+  b += `<button class="bd" data-act="elsewhere">${I.search}Chercher ailleurs</button>`;
   b += `<a class="bd" href="${esc(song.url)}" target="_blank" rel="noopener">${I.ext}Site</a>`;
   // autres versions de la même chanson (acousticgasy / tononkira)
   const me = byId(st.id);
@@ -836,9 +842,8 @@ async function openNowPlaying() {
       if (!sh.isConnected) return;
       if (!np) { sc.innerHTML = `<div class="empty">${I.spotify}<b>Rien en cours</b>Lance une chanson sur Spotify, puis actualise.<br><button class="btn" data-np="again">${I.refresh} Actualiser</button></div>`; return; }
       const found = matchSongs(np, allSongs());
-      const yt = encodeURIComponent(`${np.title} ${np.artists[0] || ''} accords guitare`);
       sc.innerHTML = `<div class="np">${np.image ? `<img src="${esc(np.image)}" alt="">` : `<span class="npi">${I.spotify}</span>`}<div><div class="t1">${esc(np.title)}</div><div class="t2">${esc(np.artists.join(', '))}${np.playing ? '' : ' · en pause'}</div></div></div>
-        ${found.length ? `<div class="lbl">Dans Tondrompeo</div><div class="np-list">${found.map(({ s }) => rowHTML(s)).join('')}</div>` : `<p class="t2">Cette chanson n'est pas encore dans la liste.</p><a class="btn ghost" href="https://www.youtube.com/results?search_query=${yt}" target="_blank" rel="noopener">${I.video} Chercher les accords sur YouTube</a>`}
+        ${found.length ? `<div class="lbl">Dans Tondrompeo</div><div class="np-list">${found.map(({ s }) => rowHTML(s)).join('')}</div>` : `<p class="t2 np-miss">Cette chanson n'est pas encore dans la liste. Cherche ses accords ailleurs :</p>${elsewhereLinks(songQuery(np.title, np.artists[0] || ''))}`}
         <button class="btn ghost" data-np="again">${I.refresh} Actualiser</button>`;
     } catch (e) {
       if (!sh.isConnected) return;
@@ -1162,6 +1167,8 @@ document.addEventListener('click', (e) => {
     renderSongParts();
     toast(S.settings.lyrics ? 'Paroles seules' : 'Accords et paroles');
   } else if (act === 'spotify') openNowPlaying();
+  else if (act === 'elsewhere') { const s = S.cur && S.cur.song; if (s) openElsewhere(songQuery(s.title, s.artist)); }
+  else if (act === 'elsewhere-q') openElsewhere(S.q[S.tab] || '');
 });
 
 // ---------------------------------------------------------------------------
